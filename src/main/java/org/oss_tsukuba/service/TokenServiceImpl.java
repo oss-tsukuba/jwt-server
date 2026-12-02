@@ -23,6 +23,7 @@ import org.oss_tsukuba.utils.CryptUtil;
 import org.oss_tsukuba.utils.Damm;
 import org.oss_tsukuba.utils.OidcUtil;
 import org.oss_tsukuba.utils.LogUtils;
+import org.oss_tsukuba.utils.UserLock;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpEntity;
@@ -33,19 +34,14 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.oauth2.client.registration.ClientRegistration;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
-import org.springframework.security.oauth2.core.OAuth2RefreshToken;
 import org.springframework.stereotype.Service;
 import org.springframework.ui.Model;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
-import org.springframework.web.client.HttpClientErrorException;
-import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestTemplate;
 
 @Service
 public class TokenServiceImpl implements TokenService {
-
-    private RestTemplate restTemplate;
 
     @Autowired
     private TokenRepository tokenRepository;
@@ -59,6 +55,9 @@ public class TokenServiceImpl implements TokenService {
     @Autowired
     private ClientRegistrationRepository clientRegistrationRepository;
 
+    @Autowired
+    private UserLock userLock;
+
     @Value("${spring.security.oauth2.client.registration.oidc.client-id}")
     private String clientId;
 
@@ -71,10 +70,6 @@ public class TokenServiceImpl implements TokenService {
     private static String EXP_CLAIM = "exp";
 
     static private SimpleDateFormat df = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss");
-
-    public TokenServiceImpl() {
-        this.restTemplate = new RestTemplate();
-    }
 
     private String getExpDate(String token) {
         String[] jwts = token.split("\\.");
@@ -101,23 +96,8 @@ public class TokenServiceImpl implements TokenService {
         return date;
     }
 
-    private String getExpDate(String token, JSONObject response, Instant requestedAt) {
-        String date = getExpDate(token);
-        if (!date.isEmpty()) {
-            return date;
-        }
-        Object expiresIn = response.get("expires_in");
-        if (expiresIn instanceof Number) {
-            Instant expiresAt = requestedAt.plusSeconds(((Number) expiresIn).longValue());
-            return df.format(Date.from(expiresAt));
-        }
-        return "";
-    }
-
     @Override
     public void getToken(Principal principal, Model model) {
-        String jwt = null;
-
         if (principal instanceof EnhancedOAuth2AuthenticationToken) {
             EnhancedOAuth2AuthenticationToken oauth2token = (EnhancedOAuth2AuthenticationToken) principal;
 
@@ -134,109 +114,54 @@ public class TokenServiceImpl implements TokenService {
                 return;
             }
 
-            String rToken = oauth2token.getRefreshToken().getTokenValue();
+            // Store the tokens issued by the authorization code flow as they
+            // are.  The caller makes sure that they have just been issued.
+            // Do not refresh here; the refresh token kept in the session may
+            // have been used already, and using it again makes the identity
+            // provider revoke the tokens when refresh token rotation is
+            // enabled.
+            String accessToken = oauth2token.getAccessToken().getTokenValue();
+            String refreshToken = oauth2token.getRefreshToken().getTokenValue();
 
-            ClientRegistration registration =
-                    clientRegistrationRepository.findByRegistrationId("oidc");
-
-            String url = registration.getProviderDetails().getTokenUri();
-            
-            HttpHeaders headers = new HttpHeaders();
-            headers.setContentType(MediaType.APPLICATION_FORM_URLENCODED);
-            MultiValueMap<String, String> params = new LinkedMultiValueMap<String, String>();
-            params.add("grant_type", "refresh_token");
-            params.add("client_id", clientId);
-            params.add("refresh_token", rToken);
-            params.add("client_secret", secret);
-            HttpEntity<MultiValueMap<String, String>> request = new HttpEntity<MultiValueMap<String, String>>(params,
-                    headers);
-
-            try {
-                Instant requestedAt = Instant.now();
-                ResponseEntity<String> result = restTemplate.postForEntity(url, request, String.class);
-
-                HttpStatusCode responseHttpStatus = result.getStatusCode();
-
-                if (responseHttpStatus.equals(HttpStatus.OK)) { // 200
-                    jwt = result.getBody();
-                } else {
-                    model.addAttribute("error", 2);
-                    Error error = new Error(user, "", "jwt-server", UNEXPECTED_ERROR);
-                    errorRepository.save(error);
-
-                    LogUtils.info(String.format("User error occured(%s, %s, %s)", error.getUser(), error.getError(),
-                            error.getIpAddr()));
-                }
-
-                if (jwt != null) {
-                    LogUtils.trace(jwt);
-
-                    String accessToken = null;
-                    String refreshToken = null;
-                    String expDate = "";
-
-                    try {
-                        JSONObject js = (JSONObject) new JSONParser().parse(jwt);
-                        accessToken = (String) js.get("access_token");
-                        refreshToken = (String) js.get("refresh_token");
-                        expDate = getExpDate(accessToken, js, requestedAt);
-                        
-                        if (refreshToken != null) {
-                            oauth2token.setRefreshToken(
-                                new OAuth2RefreshToken(refreshToken, Instant.now())
-                            );
-                        } else {
-                            refreshToken = rToken;
-                        }
-                    } catch (ParseException e) {
-                        LogUtils.error(e.toString(), e);
-                    }
-
-                    Damm dmm = new Damm();
-
-                    String key = dmm.getPassphrase();
-                    String passphrase = key + dmm.damm32Encode(key.toCharArray());
-
-                    model.addAttribute("passphrase", passphrase);
-                    model.addAttribute("user", user);
-                    model.addAttribute("token", accessToken);
-
-                    model.addAttribute("exp", expDate);
-
-                    try {
-                        byte[] iv = CryptUtil.generateIV();
-                        byte[] enc1 = CryptUtil.encrypt(accessToken.getBytes(), key, iv);
-                        byte[] enc2 = CryptUtil.encrypt(refreshToken.getBytes(), key, iv);
-
-                        tokenRepository.save(new Token(user, clientId, Base64.getEncoder().encodeToString(enc1),
-                                Base64.getEncoder().encodeToString(enc2), Base64.getEncoder().encodeToString(iv)));
-
-                        LogUtils.info(String.format("User:%s changed passphrase from Web Browser", user));
-
-                        // save login time
-                        long loginAt = oauth2token.getAccessToken().getIssuedAt().getEpochSecond();
-                        tokenTimeRepository.save(new TokenTime(user, loginAt, 0));
-
-                    } catch (Exception e) {
-                        LogUtils.error(e.toString(), e);
-                    }
-                }
-            } catch (RestClientException e) {
-                Error error = null;
-
-                if (e instanceof HttpClientErrorException &&
-                        ((HttpClientErrorException) e).getStatusCode()== HttpStatus.BAD_REQUEST) {
-                    model.addAttribute("error", 3);
-                    error = new Error(user, "", "jwt-server", UNAUTHORIZED);
-                } else {
-                    model.addAttribute("error", 1);
-                    error = new Error(user, "", "jwt-server", SERVER_DOWN);
-                }
-
-                errorRepository.save(error);
-                LogUtils.info(String.format("User error occured(%s, %s, %s)", error.getUser(), error.getError(),
-                        error.getIpAddr()));
+            String expDate = getExpDate(accessToken);
+            if (expDate.isEmpty() && oauth2token.getAccessToken().getExpiresAt() != null) {
+                expDate = df.format(Date.from(oauth2token.getAccessToken().getExpiresAt()));
             }
+
+            Damm dmm = new Damm();
+
+            String key = dmm.getPassphrase();
+            String passphrase = key + dmm.damm32Encode(key.toCharArray());
+
+            // serialized with the token refresh of the same user
+            userLock.lock(user);
+            try {
+                byte[] iv = CryptUtil.generateIV();
+                byte[] enc1 = CryptUtil.encrypt(accessToken.getBytes(), key, iv);
+                byte[] enc2 = CryptUtil.encrypt(refreshToken.getBytes(), key, iv);
+
+                tokenRepository.save(new Token(user, clientId, Base64.getEncoder().encodeToString(enc1),
+                        Base64.getEncoder().encodeToString(enc2), Base64.getEncoder().encodeToString(iv)));
+
+                LogUtils.info(String.format("User:%s changed passphrase from Web Browser", user));
+
+                // save login time
+                long loginAt = oauth2token.getAccessToken().getIssuedAt().getEpochSecond();
+                tokenTimeRepository.save(new TokenTime(user, loginAt, 0));
+            } catch (Exception e) {
+                LogUtils.error(e.toString(), e);
+
+                model.addAttribute("error", 2);
+                errorRepository.save(new Error(user, "", "jwt-server", UNEXPECTED_ERROR));
+                return;
+            } finally {
+                userLock.unlock(user);
+            }
+
+            model.addAttribute("passphrase", passphrase);
+            model.addAttribute("user", user);
+            model.addAttribute("token", accessToken);
+            model.addAttribute("exp", expDate);
         }
     }
 

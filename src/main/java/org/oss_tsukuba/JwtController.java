@@ -25,6 +25,7 @@ import org.oss_tsukuba.utils.CryptUtil;
 import org.oss_tsukuba.utils.Damm;
 import org.oss_tsukuba.utils.IssueUtil;
 import org.oss_tsukuba.utils.LogUtils;
+import org.oss_tsukuba.utils.UserLock;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpEntity;
@@ -68,6 +69,9 @@ public class JwtController {
 
     @Autowired
     private ClientRegistrationRepository clientRegistrationRepository;
+
+    @Autowired
+    private UserLock userLock;
 
     @Value("${spring.security.oauth2.client.registration.oidc.client-id}")
     private String clientId;
@@ -247,8 +251,10 @@ public class JwtController {
         }
 
         String newPassphrase = null;
+        Error error = null;
 
-        // decrypt
+        // decrypt; serialized with the token refresh of the same user
+        userLock.lock(user);
         try {
             String key = pass.substring(0, pass.length() - 1);
             Optional<Token> optional = tokenRepository.findById(new TokenKey(user, clientId));
@@ -279,11 +285,17 @@ public class JwtController {
             LogUtils.info(String.format("User:%s changed passphrase from %s", user, ipAddr));
         } catch (Exception e) {
             LogUtils.error(e.toString(), e);
-            Error error = new Error(user, ipAddr, hostname, DECRYPT_ERROR);
+            error = new Error(user, ipAddr, hostname, DECRYPT_ERROR);
+        } finally {
+            userLock.unlock(user);
+        }
+
+        if (error != null) {
             errorRepository.save(error);
 
             LogUtils.info(String.format("User error occured(%s, %s, %s)", error.getUser(), error.getError(), error.getIpAddr()));
 
+            // wait without holding the lock
             return error(user);
         }
 
@@ -319,7 +331,11 @@ public class JwtController {
             return null;
         }
 
-        // decrypt
+        Error error = null;
+
+        // decrypt, refresh and store; serialized per user, since a refresh
+        // token can be used only once with refresh token rotation
+        userLock.lock(user);
         try {
             String key = pass.substring(0, pass.length() - 1);
             Optional<Token> optional = tokenRepository.findById(new TokenKey(user, clientId));
@@ -358,20 +374,21 @@ public class JwtController {
                     LogUtils.error(e.toString(), e);
                 }
             } else {
-                Error error = new Error(user, ipAddr, hostname, EXPIRED_ERROR);
-                errorRepository.save(error);
-
-                LogUtils.info(String.format("User error occured(%s, %s, %s)", error.getUser(), error.getError(), error.getIpAddr()));
-
-                return error(user);
+                error = new Error(user, ipAddr, hostname, EXPIRED_ERROR);
             }
         } catch (Exception e) {
             LogUtils.error(e.toString(), e);
-            Error error = new Error(user, ipAddr, hostname, DECRYPT_ERROR);
+            error = new Error(user, ipAddr, hostname, DECRYPT_ERROR);
+        } finally {
+            userLock.unlock(user);
+        }
+
+        if (error != null) {
             errorRepository.save(error);
 
             LogUtils.info(String.format("User error occured(%s, %s, %s)", error.getUser(), error.getError(), error.getIpAddr()));
 
+            // wait without holding the lock
             return error(user);
         }
 

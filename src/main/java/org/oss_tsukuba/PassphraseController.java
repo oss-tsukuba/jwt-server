@@ -15,6 +15,7 @@ import org.oss_tsukuba.dao.Issue;
 import org.oss_tsukuba.dao.IssueRepository;
 import org.oss_tsukuba.dao.TokenTime;
 import org.oss_tsukuba.dao.TokenTimeRepository;
+import org.oss_tsukuba.oauth2.EnhancedOAuth2AuthenticationToken;
 import org.oss_tsukuba.service.TokenService;
 import org.oss_tsukuba.utils.IssueUtil;
 import org.oss_tsukuba.utils.OidcUtil;
@@ -30,6 +31,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpSession;
 
 @Controller
 public class PassphraseController {
@@ -53,6 +55,8 @@ public class PassphraseController {
     private String replicatedServers;
 
     private String version = PropUtils.getValue("version");
+
+    public static final String GENERATE_REQUESTED_AT = "jwt-server.generate-requested-at";
 
     private DateFormat formatter = new SimpleDateFormat("YYYY-MM-dd HH:mm:ss");
 
@@ -107,9 +111,41 @@ public class PassphraseController {
         return "menu";
     }
 
+    /*
+     * Generating a token takes two steps.  The tokens kept in the session
+     * since the login cannot be used; the refresh token may have been used
+     * already by a retrieval of an access token, and using it again makes the
+     * identity provider revoke the tokens when refresh token rotation is
+     * enabled.  Thus authenticate again, and store the tokens just issued.
+     */
     @PostMapping(path = "/passphrase")
-    public String getPassphrase(Principal principal, Model model, HttpServletRequest request) {
+    public String requestPassphrase(Principal principal, HttpSession session) {
+        getUserName(principal);
+
+        session.setAttribute(GENERATE_REQUESTED_AT, Instant.now());
+
+        return "redirect:/oauth2/authorization/oidc";
+    }
+
+    @GetMapping(path = "/passphrase")
+    public String getPassphrase(Principal principal, Model model, HttpServletRequest request,
+            HttpSession session) {
         String user = getUserName(principal);
+
+        // Generate only when requested by the POST, which is protected against
+        // CSRF, and only with the tokens issued after that request.
+        Object requestedAt = session.getAttribute(GENERATE_REQUESTED_AT);
+        session.removeAttribute(GENERATE_REQUESTED_AT);
+
+        if (!(requestedAt instanceof Instant) || !(principal instanceof EnhancedOAuth2AuthenticationToken)) {
+            return "redirect:menu";
+        }
+
+        Instant issuedAt = ((EnhancedOAuth2AuthenticationToken) principal).getAccessToken().getIssuedAt();
+
+        if (issuedAt == null || issuedAt.isBefore((Instant) requestedAt)) {
+            return "redirect:menu";
+        }
 
         model.addAttribute("error", 0);
         tokenService.getToken(principal, model);

@@ -12,7 +12,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.oauth2.client.oidc.authentication.OidcIdTokenDecoderFactory;
@@ -25,6 +24,11 @@ import org.springframework.security.oauth2.jwt.JwtDecoderFactory;
 import org.springframework.security.oauth2.jwt.BadJwtException;
 import org.springframework.security.web.DefaultSecurityFilterChain;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.AuthenticationSuccessHandler;
+import org.springframework.security.web.authentication.SavedRequestAwareAuthenticationSuccessHandler;
+import org.springframework.security.web.authentication.SimpleUrlAuthenticationSuccessHandler;
+
+import jakarta.servlet.http.HttpSession;
 
 @Configuration
 @EnableWebSecurity
@@ -52,7 +56,7 @@ public class SecurityConfig  {
                             "/errors*", "/issues*").authenticated())
                 .csrf(csrf -> csrf
                         .ignoringRequestMatchers("/jwt", "/chpass", "/init_jwt"))
-                .oauth2Login(Customizer.withDefaults())
+                .oauth2Login(oauth2 -> oauth2.successHandler(loginSuccessHandler()))
                 .logout(logout -> logout
                         .logoutUrl("/logout")
                         .logoutSuccessHandler(oidcLogoutSuccessHandler())
@@ -68,6 +72,26 @@ public class SecurityConfig  {
                     .setAuthenticationResultConverter(new Oauth2ResultConverter()));
 
         return securityFilterChain;
+    }
+
+    private AuthenticationSuccessHandler loginSuccessHandler() {
+        SavedRequestAwareAuthenticationSuccessHandler defaultHandler =
+                new SavedRequestAwareAuthenticationSuccessHandler();
+        SimpleUrlAuthenticationSuccessHandler generateHandler =
+                new SimpleUrlAuthenticationSuccessHandler("/passphrase");
+
+        // After the authentication requested for generating a token, go on to
+        // the generation.  See PassphraseController.
+        return (request, response, authentication) -> {
+            HttpSession session = request.getSession(false);
+
+            if (session != null
+                    && session.getAttribute(PassphraseController.GENERATE_REQUESTED_AT) != null) {
+                generateHandler.onAuthenticationSuccess(request, response, authentication);
+            } else {
+                defaultHandler.onAuthenticationSuccess(request, response, authentication);
+            }
+        };
     }
 
     private OidcClientInitiatedLogoutSuccessHandler oidcLogoutSuccessHandler() {
