@@ -23,6 +23,7 @@ import org.oss_tsukuba.utils.CryptUtil;
 import org.oss_tsukuba.utils.Damm;
 import org.oss_tsukuba.utils.OidcUtil;
 import org.oss_tsukuba.utils.LogUtils;
+import org.oss_tsukuba.utils.UserLock;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpEntity;
@@ -58,6 +59,9 @@ public class TokenServiceImpl implements TokenService {
 
     @Autowired
     private ClientRegistrationRepository clientRegistrationRepository;
+
+    @Autowired
+    private UserLock userLock;
 
     @Value("${spring.security.oauth2.client.registration.oidc.client-id}")
     private String clientId;
@@ -134,24 +138,25 @@ public class TokenServiceImpl implements TokenService {
                 return;
             }
 
-            String rToken = oauth2token.getRefreshToken().getTokenValue();
-
-            ClientRegistration registration =
-                    clientRegistrationRepository.findByRegistrationId("oidc");
-
-            String url = registration.getProviderDetails().getTokenUri();
-            
-            HttpHeaders headers = new HttpHeaders();
-            headers.setContentType(MediaType.APPLICATION_FORM_URLENCODED);
-            MultiValueMap<String, String> params = new LinkedMultiValueMap<String, String>();
-            params.add("grant_type", "refresh_token");
-            params.add("client_id", clientId);
-            params.add("refresh_token", rToken);
-            params.add("client_secret", secret);
-            HttpEntity<MultiValueMap<String, String>> request = new HttpEntity<MultiValueMap<String, String>>(params,
-                    headers);
-
+            // Serialize the refresh and save with /jwt and /chpass for this user.
+            userLock.lock(user);
             try {
+                String rToken = oauth2token.getRefreshToken().getTokenValue();
+
+                ClientRegistration registration =
+                        clientRegistrationRepository.findByRegistrationId("oidc");
+
+                String url = registration.getProviderDetails().getTokenUri();
+
+                HttpHeaders headers = new HttpHeaders();
+                headers.setContentType(MediaType.APPLICATION_FORM_URLENCODED);
+                MultiValueMap<String, String> params = new LinkedMultiValueMap<String, String>();
+                params.add("grant_type", "refresh_token");
+                params.add("client_id", clientId);
+                params.add("refresh_token", rToken);
+                params.add("client_secret", secret);
+                HttpEntity<MultiValueMap<String, String>> request = new HttpEntity<>(params, headers);
+
                 Instant requestedAt = Instant.now();
                 ResponseEntity<String> result = restTemplate.postForEntity(url, request, String.class);
 
@@ -236,6 +241,8 @@ public class TokenServiceImpl implements TokenService {
                 errorRepository.save(error);
                 LogUtils.info(String.format("User error occured(%s, %s, %s)", error.getUser(), error.getError(),
                         error.getIpAddr()));
+            } finally {
+                userLock.unlock(user);
             }
         }
     }
