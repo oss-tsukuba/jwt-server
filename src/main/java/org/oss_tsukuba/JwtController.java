@@ -361,7 +361,13 @@ public class JwtController {
 
                     tokenRepository.save(passphrase);
                 } catch (Exception e) {
-                    LogUtils.error(e.toString(), e);
+                    // The access token is still returned, since it is
+                    // valid.  With refresh token rotation, the stored
+                    // refresh token has been used, and the next request
+                    // fails until the token is re-generated.
+                    LogUtils.error(String.format("Failed to store the refreshed tokens of user %s."
+                            + " With refresh token rotation, the token needs to be re-generated: %s", user, e), e);
+                    error(user, ipAddr, hostname, UNEXPECTED_ERROR);
                 }
             } else {
                 return error(user, ipAddr, hostname, EXPIRED_ERROR);
