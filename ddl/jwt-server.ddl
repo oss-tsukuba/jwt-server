@@ -10,7 +10,8 @@ CREATE TABLE IF NOT EXISTS `errors` (
   `ip_addr` varchar(256) DEFAULT NULL,
   `hostname` varchar(256) DEFAULT NULL,
   PRIMARY KEY (`id`),
-  KEY `id` (`id`)
+  KEY `id` (`id`),
+  KEY `user` (`user`)
 );
 
 --
@@ -38,7 +39,7 @@ CREATE TABLE IF NOT EXISTS `token_time` (
 );
 
 --
--- Table structure for table `errors`
+-- Table structure for table `issues`
 --
 
 CREATE TABLE IF NOT EXISTS `issues` (
@@ -49,5 +50,6 @@ CREATE TABLE IF NOT EXISTS `issues` (
   `hostname` varchar(256) DEFAULT NULL,
   `type` int DEFAULT '0',
   PRIMARY KEY (`id`),
-  KEY `id` (`id`)
+  KEY `id` (`id`),
+  KEY `user` (`user`)
 );
