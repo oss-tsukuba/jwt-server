@@ -98,8 +98,10 @@ public class JwtController {
      */
     private String error(String user, String ipAddr, String hostname, int type) {
         try {
-            if (errorLimiter.allow(ipAddr) &&
-                    tokenRepository.existsById(new TokenKey(user, clientId))) {
+            // check the user first, so that the requests for unknown
+            // users do not consume the limit of the address
+            if (tokenRepository.existsById(new TokenKey(user, clientId)) &&
+                    errorLimiter.allow(ipAddr)) {
                 Error error = new Error(user, ipAddr, hostname, type);
                 errorRepository.save(error);
 
