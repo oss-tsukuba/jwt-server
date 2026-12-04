@@ -13,20 +13,19 @@ Release note for JWT server 1.3.1
   could fail to decrypt the stored tokens, or could encrypt them with
   an unintended key, which makes the passphrase unusable
 * prevent unauthenticated requests to /jwt and /chpass from exhausting
-  the resources of the server.  A failed request does not sleep any
-  more, which occupied a request thread up to 4 seconds.  An error is
+  the resources of the server.  A failed request no longer sleeps,
+  which occupied a request thread for up to 4 seconds.  An error is
   recorded only for a user who has a passphrase, and up to 30 errors
-  per minute for each client address (each /64 prefix in IPv6)
+  per minute for each client address (each /64 prefix for IPv6)
 * set timeouts to access the token endpoint of the identity provider.
   Without them, the request threads were occupied when the identity
   provider did not respond.  The timeouts can be changed by
   `jwt-server.idp-connect-timeout` and `jwt-server.idp-read-timeout`
   in seconds, and the defaults are 10 and 30
-
-* expire a session early until the user logs in, since a session is
-  created even by an unauthenticated access.  The timeout can be
-  changed by `jwt-server.login-timeout` in seconds, and the default
-  is 600
+* shorten the timeout of a session until the user logs in, since a
+  session is created even by an unauthenticated access.  The timeout
+  until the login can be changed by `jwt-server.login-timeout` in
+  seconds, and the default is 600
 
 ### Updated features
 * update Spring Boot from 3.3.3 to 3.5.16, and MySQL Connector/J
@@ -56,6 +55,9 @@ Release note for JWT server 1.3.1
 * describe that the initial passphrase (`jwt-server.passphrase`) should
   not be specified in production, since /init_jwt can be used again
   after a restart, and does not check the user claim
+* correct the requirements to Apache Maven 3.6.3 or later, and
+  Tomcat 10.1 or later
+* describe `contact-info` and `replicated-jwt-servers` in README.md
 * update the version of Tomcat in doc/ja/installation.md to 10.1.62
 
 ### Upgrade notes
@@ -66,10 +68,10 @@ Release note for JWT server 1.3.1
 * JWT server 1.3.0 or earlier cannot decrypt the tokens in the new
   format, and it results in an authentication error.  For redundant
   JWT servers, upgrade all the servers at the same time.  When
-  downgrading, reissue the passphrases
+  downgrading, re-generate the tokens by the web pages
 * the tokens not yet converted, and the tokens in the backups of the
   database remain in the old format.  If the database or its backup
-  may have been disclosed, reissue the passphrases, and revoke the
+  may have been disclosed, re-generate the tokens, and revoke the
   refresh tokens at the identity provider
 
 Release note for JWT server 1.3.0
