@@ -4,10 +4,8 @@ import static org.oss_tsukuba.dao.Error.*;
 
 import java.security.Principal;
 import java.nio.charset.StandardCharsets;
-import java.text.SimpleDateFormat;
 import java.time.Instant;
 import java.util.Base64;
-import java.util.Date;
 
 import org.json.simple.JSONObject;
 import org.json.simple.parser.JSONParser;
@@ -21,6 +19,7 @@ import org.oss_tsukuba.dao.TokenTimeRepository;
 import org.oss_tsukuba.oauth2.EnhancedOAuth2AuthenticationToken;
 import org.oss_tsukuba.utils.CryptUtil;
 import org.oss_tsukuba.utils.Damm;
+import org.oss_tsukuba.utils.DateUtil;
 import org.oss_tsukuba.utils.OidcUtil;
 import org.oss_tsukuba.utils.LogUtils;
 import org.oss_tsukuba.utils.UserLock;
@@ -49,6 +48,7 @@ import org.springframework.web.client.RestTemplate;
 @Service
 public class TokenServiceImpl implements TokenService {
 
+    @Autowired
     private RestTemplate restTemplate;
 
     @Autowired
@@ -77,12 +77,6 @@ public class TokenServiceImpl implements TokenService {
 
     private static String EXP_CLAIM = "exp";
 
-    static private SimpleDateFormat df = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss");
-
-    public TokenServiceImpl() {
-        this.restTemplate = new RestTemplate();
-    }
-
     private String getExpDate(String token) {
         String[] jwts = token.split("\\.");
         String date = "";
@@ -98,7 +92,7 @@ public class TokenServiceImpl implements TokenService {
                 }
                 Instant instant = Instant.ofEpochSecond(exp.longValue());
 
-                return df.format(Date.from(instant));
+                return DateUtil.format(instant);
             } catch (ParseException | IllegalArgumentException e) {
                 LogUtils.error(e.toString(), e);
             }
@@ -116,7 +110,7 @@ public class TokenServiceImpl implements TokenService {
         Object expiresIn = response.get("expires_in");
         if (expiresIn instanceof Number) {
             Instant expiresAt = requestedAt.plusSeconds(((Number) expiresIn).longValue());
-            return df.format(Date.from(expiresAt));
+            return DateUtil.format(expiresAt);
         }
         return "";
     }
@@ -186,7 +180,7 @@ public class TokenServiceImpl implements TokenService {
                         refreshToken = refresh ? (String) js.get("refresh_token") : rToken;
                         expDate = refresh ? getExpDate(accessToken, js, requestedAt) : getExpDate(accessToken);
                         if (!refresh && expDate.isEmpty() && oauth2token.getAccessToken().getExpiresAt() != null) {
-                            expDate = df.format(Date.from(oauth2token.getAccessToken().getExpiresAt()));
+                            expDate = DateUtil.format(oauth2token.getAccessToken().getExpiresAt());
                         }
 
                         if (refresh && refreshToken != null) {
@@ -214,12 +208,10 @@ public class TokenServiceImpl implements TokenService {
                     model.addAttribute("exp", expDate);
 
                     try {
-                        byte[] iv = CryptUtil.generateIV();
-                        byte[] enc1 = CryptUtil.encrypt(accessToken.getBytes(), key, iv);
-                        byte[] enc2 = CryptUtil.encrypt(refreshToken.getBytes(), key, iv);
+                        String enc1 = CryptUtil.encrypt(accessToken.getBytes(), key);
+                        String enc2 = CryptUtil.encrypt(refreshToken.getBytes(), key);
 
-                        tokenRepository.save(new Token(user, clientId, Base64.getEncoder().encodeToString(enc1),
-                                Base64.getEncoder().encodeToString(enc2), Base64.getEncoder().encodeToString(iv)));
+                        tokenRepository.save(new Token(user, clientId, enc1, enc2, CryptUtil.NO_IV));
 
                         LogUtils.info(String.format("User:%s changed passphrase from Web Browser", user));
 
@@ -284,7 +276,7 @@ public class TokenServiceImpl implements TokenService {
         HttpEntity<MultiValueMap<String, String>> request = new HttpEntity<MultiValueMap<String, String>>(params,
                 headers);
 
-        ResponseEntity<String> result = new RestTemplate().postForEntity(url, request, String.class);
+        ResponseEntity<String> result = restTemplate.postForEntity(url, request, String.class);
 
         HttpStatusCode responseHttpStatus = result.getStatusCode();
 
@@ -312,12 +304,10 @@ public class TokenServiceImpl implements TokenService {
             String passphrase = key + dmm.damm32Encode(key.toCharArray());
 
             try {
-                byte[] iv = CryptUtil.generateIV();
-                byte[] enc1 = CryptUtil.encrypt(accessToken.getBytes(), key, iv);
-                byte[] enc2 = CryptUtil.encrypt(refreshToken.getBytes(), key, iv);
+                String enc1 = CryptUtil.encrypt(accessToken.getBytes(), key);
+                String enc2 = CryptUtil.encrypt(refreshToken.getBytes(), key);
 
-                tokenRepository.save(new Token(user, clientId, Base64.getEncoder().encodeToString(enc1),
-                        Base64.getEncoder().encodeToString(enc2), Base64.getEncoder().encodeToString(iv)));
+                tokenRepository.save(new Token(user, clientId, enc1, enc2, CryptUtil.NO_IV));
             } catch (Exception e) {
                 LogUtils.error(e.toString(), e);
             }

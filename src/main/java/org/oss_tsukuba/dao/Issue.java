@@ -1,6 +1,5 @@
 package org.oss_tsukuba.dao;
 
-import java.text.SimpleDateFormat;
 import java.util.Date;
 
 import jakarta.persistence.Column;
@@ -12,6 +11,8 @@ import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+
+import org.oss_tsukuba.utils.DateUtil;
 
 @Entity
 @Table(name = "issues")
@@ -47,8 +48,6 @@ public class Issue {
     @Column(name = "type")
     private int type;
 
-    static private SimpleDateFormat df = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss");
-
     public Issue(String user, String ipAddr, String hostname, int type) {
         super();
         this.user = user;
@@ -59,7 +58,7 @@ public class Issue {
     }
 
     public String getDispDate() {
-        return df.format(date);
+        return DateUtil.format(date);
     }
 
     public String getDispType() {

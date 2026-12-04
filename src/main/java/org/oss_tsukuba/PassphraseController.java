@@ -3,11 +3,8 @@ package org.oss_tsukuba;
 import java.io.IOException;
 import java.io.Serializable;
 import java.security.Principal;
-import java.text.DateFormat;
-import java.text.SimpleDateFormat;
 import java.time.Instant;
 import java.time.OffsetDateTime;
-import java.util.Date;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
@@ -20,6 +17,7 @@ import org.oss_tsukuba.dao.TokenTime;
 import org.oss_tsukuba.dao.TokenTimeRepository;
 import org.oss_tsukuba.oauth2.EnhancedOAuth2AuthenticationToken;
 import org.oss_tsukuba.service.TokenService;
+import org.oss_tsukuba.utils.DateUtil;
 import org.oss_tsukuba.utils.IssueUtil;
 import org.oss_tsukuba.utils.OidcUtil;
 import org.oss_tsukuba.utils.PropUtils;
@@ -78,8 +76,6 @@ public class PassphraseController {
 
     private String version = PropUtils.getValue("version");
 
-    private DateFormat formatter = new SimpleDateFormat("YYYY-MM-dd HH:mm:ss");
-
     private String getUserName(Principal principal) {
         String user = OidcUtil.getUserName(principal, userClaim);
 
@@ -124,8 +120,7 @@ public class PassphraseController {
         } else {
             model.addAttribute("dipGen", false);
             Instant instant = Instant.ofEpochSecond(tokenTime.getLoginAt());
-            Date date = Date.from(instant);
-            model.addAttribute("date", formatter.format(date));
+            model.addAttribute("date", DateUtil.format(instant));
         }
 
         return "menu";
@@ -206,7 +201,7 @@ public class PassphraseController {
         }
 
         Issue issue = new Issue(user, ipAddr, hostname, Issue.PASSPHRASE);
-        model.addAttribute("date", formatter.format(issue.getDate()));
+        model.addAttribute("date", DateUtil.format(issue.getDate()));
         model.addAttribute("offset", OffsetDateTime.now().getOffset());
 
         model.addAttribute("redundancy", false);

@@ -42,6 +42,9 @@ public class SecurityConfig  {
     @Autowired
     private TokenTimeRepository tokenTimeRepository;
 
+    @Autowired
+    private SessionTimeoutConfig sessionTimeoutConfig;
+
     
     
     @Bean
@@ -73,6 +76,7 @@ public class SecurityConfig  {
                         .authorizationEndpoint(endpoint -> endpoint.authorizationRequestResolver(resolver)
                                 .authorizationRequestRepository(requests))
                         .successHandler((request, response, authentication) -> {
+                            sessionTimeoutConfig.restoreSessionTimeout(request);
                             if (!passphrases.completeReauthorization(request, response, authentication)) {
                                 defaultSuccess.onAuthenticationSuccess(request, response, authentication);
                             }
