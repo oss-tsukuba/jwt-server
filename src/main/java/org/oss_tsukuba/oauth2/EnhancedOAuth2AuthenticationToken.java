@@ -16,8 +16,8 @@ public class EnhancedOAuth2AuthenticationToken extends OAuth2AuthenticationToken
 
     private OAuth2RefreshToken refreshToken;
 
-    // the stored (encrypted) refresh token of the user, when the refresh
-    // token above was known to be unused; see TokenServiceImpl
+    // the stored (encrypted) refresh token of the user, when the tokens of
+    // this principal were stored.  null until then; see TokenServiceImpl
     private String storedToken;
 
     public EnhancedOAuth2AuthenticationToken(OAuth2User principal, Collection<? extends GrantedAuthority> authorities,

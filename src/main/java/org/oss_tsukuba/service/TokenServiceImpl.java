@@ -117,24 +117,20 @@ public class TokenServiceImpl implements TokenService {
     }
 
     /*
-     * The refresh token of a principal is used by nobody but the retrieval of
-     * an access token with the stored token (/jwt), which replaces the stored
-     * refresh token.  Thus the refresh token of the principal has been used,
-     * if the stored (encrypted) refresh token is not the same as when the
-     * principal was authenticated or its tokens were stored.
+     * After the tokens of a principal are stored, its refresh token is used
+     * by nobody but the retrieval of an access token with the stored token
+     * (/jwt), which replaces the stored refresh token.  Thus the refresh
+     * token of the principal has been used, if the stored (encrypted)
+     * refresh token is not the same as when the tokens of the principal
+     * were stored.
+     *
+     * This is not checked until the tokens of the principal are stored.
+     * The refresh token issued at the login is not related to the stored
+     * one, which comes from a previous login.
      */
     private String getStoredToken(String user) {
         return tokenRepository.findById(new TokenKey(user, clientId))
                 .map(token -> token.getRefreshToken()).orElse("");
-    }
-
-    @Override
-    public void rememberStoredToken(Principal principal) {
-        String user = OidcUtil.getUserName(principal, userClaim);
-
-        if (user != null && principal instanceof EnhancedOAuth2AuthenticationToken) {
-            ((EnhancedOAuth2AuthenticationToken) principal).setStoredToken(getStoredToken(user));
-        }
     }
 
     @Override

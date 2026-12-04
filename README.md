@@ -51,7 +51,7 @@ When upgrading, rename `spring.security.oauth2.client.registration.keycloak.*` t
 
 With refresh token rotation enabled ("Revoke Refresh Token" in Keycloak), the JWT server stores each new refresh token. On a single JWT server, token operations for the same user run one at a time.
 
-Generating a passphrase in the browser uses the refresh token in the browser session. If the JWT server knows that it has already been used, because `jwt-agent` or `jwt-logon` has retrieved an access token with the stored token since then, it does not send the refresh token; the identity provider would treat it as reuse. Instead, the JWT server starts the authorization flow and stores the newly issued tokens after successful authentication. It does the same if the identity provider rejects the refresh token with `invalid_grant`, for example because the session of the identity provider has ended.
+Generating a passphrase in the browser uses the refresh token in the browser session. If the JWT server knows that it has already been used, because `jwt-agent` or `jwt-logon` has retrieved an access token with the token stored by this browser session, it does not send the refresh token; the identity provider would treat it as reuse. Instead, the JWT server starts the authorization flow and stores the newly issued tokens after successful authentication. It does the same if the identity provider rejects the refresh token with `invalid_grant`, for example because the session of the identity provider has ended.
 
 In a redundant setup, multiple JWT servers can still send the same refresh token while database replication is delayed or stopped. Keycloak may invalidate the tokens from that login if it detects reuse. Re-generate the passphrase to obtain new tokens.
 

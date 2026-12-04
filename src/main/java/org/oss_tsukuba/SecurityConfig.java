@@ -8,7 +8,6 @@ import com.nimbusds.jwt.SignedJWT;
 
 import org.oss_tsukuba.dao.TokenTimeRepository;
 import org.oss_tsukuba.oauth2.Oauth2ResultConverter;
-import org.oss_tsukuba.service.TokenService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -46,9 +45,6 @@ public class SecurityConfig  {
     @Autowired
     private SessionTimeoutConfig sessionTimeoutConfig;
 
-    @Autowired
-    private TokenService tokenService;
-
     
     
     @Bean
@@ -81,7 +77,6 @@ public class SecurityConfig  {
                                 .authorizationRequestRepository(requests))
                         .successHandler((request, response, authentication) -> {
                             sessionTimeoutConfig.restoreSessionTimeout(request);
-                            tokenService.rememberStoredToken(authentication);
                             if (!passphrases.completeReauthorization(request, response, authentication)) {
                                 defaultSuccess.onAuthenticationSuccess(request, response, authentication);
                             }
