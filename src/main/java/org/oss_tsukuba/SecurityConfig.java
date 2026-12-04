@@ -12,7 +12,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.oauth2.client.oidc.authentication.OidcIdTokenDecoderFactory;
@@ -39,6 +38,9 @@ public class SecurityConfig  {
     @Autowired
     private TokenTimeRepository tokenTimeRepository;
 
+    @Autowired
+    private SessionTimeoutConfig sessionTimeoutConfig;
+
     
     
     @Bean
@@ -52,7 +54,8 @@ public class SecurityConfig  {
                             "/errors*", "/issues*").authenticated())
                 .csrf(csrf -> csrf
                         .ignoringRequestMatchers("/jwt", "/chpass", "/init_jwt"))
-                .oauth2Login(Customizer.withDefaults())
+                .oauth2Login(oauth2 -> oauth2
+                        .successHandler(sessionTimeoutConfig.successHandler()))
                 .logout(logout -> logout
                         .logoutUrl("/logout")
                         .logoutSuccessHandler(oidcLogoutSuccessHandler())

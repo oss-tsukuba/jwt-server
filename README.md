@@ -121,9 +121,12 @@ The following settings are optional.
 ```
 jwt-server.idp-connect-timeout=10
 jwt-server.idp-read-timeout=30
+jwt-server.login-timeout=600
 ```
 
  - jwt-server.idp-connect-timeout, jwt-server.idp-read-timeout: Timeouts in seconds to connect to the token endpoint of the identity provider, and to wait for its response.  The defaults are 10 and 30.  When the identity provider does not respond, the request fails after the timeout, and the stored tokens are not modified.  With refresh token rotation, if the read timeout is too short, the rotated refresh token may be lost, and the passphrase needs to be reissued.
+
+ - jwt-server.login-timeout: Timeout in seconds of a session that has not logged in.  The default is 600.  A session is created even by an unauthenticated access, and it expires early until the user logs in.  The login fails if it takes longer than this at the identity provider.  After the login, the timeout follows the setting of the web application server.
 
 ## Build
 
@@ -135,7 +138,34 @@ mvn package
 
 # Deploy the JWT server
 
-Deploy `jwt-server.war` on the web application server such as Tomcat (10 or later).
+Deploy `jwt-server.war` on the web application server such as Tomcat (10 or later).  Use the latest release of the web application server.
+
+`application.properties` includes the client secret and the password of the database, and is stored in the war file.  Make the war file and the source directory readable only by the user who needs them, for example,
+
+```
+sudo install -o tomcat -g tomcat -m 600 target/jwt-server.war /opt/tomcat/webapps/ROOT.war
+```
+
+## Use https only
+
+The passphrases and the tokens are sent in cleartext if the JWT server is accessed by http.  Redirect http to https, or do not accept http, by the web server in front of the JWT server.  For example, for Apache HTTP Server,
+
+```
+<VirtualHost *:80>
+    RewriteEngine On
+    RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
+</VirtualHost>
+```
+
+## Limit the sessions
+
+A session is created even by an unauthenticated access to the web pages.  Limit the number of the sessions by the web application server, so that a flood of requests does not exhaust the memory.  For example, for Tomcat, add the following in `conf/context.xml`.  `pathname=""` disables saving the sessions, which include the refresh tokens of the logged-in users, to a file at shutdown.
+
+```
+<Manager pathname="" maxActiveSessions="100000" />
+```
+
+When the limit is reached, the web pages return an error until the sessions expire, but jwt-logon and jwt-agent are not affected since they do not use a session.
 
 ## Limit the requests
 

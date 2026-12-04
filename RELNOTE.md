@@ -23,10 +23,25 @@ Release note for JWT server 1.3.1
   `jwt-server.idp-connect-timeout` and `jwt-server.idp-read-timeout`
   in seconds, and the defaults are 10 and 30
 
+* expire a session early until the user logs in, since a session is
+  created even by an unauthenticated access.  The timeout can be
+  changed by `jwt-server.login-timeout` in seconds, and the default
+  is 600
+
+### Updated features
+* update Spring Boot from 3.3.3 to 3.5.16, and MySQL Connector/J
+
 ### Documentation
-* describe how to limit the requests by the web server in README.md
-  and doc/ja/installation.md.  It is recommended, since the JWT server
-  does not limit the requests to /jwt and /chpass
+* describe the following settings in README.md and
+  doc/ja/installation.md.  They are recommended
+  - limit the requests by the web server, since the JWT server does
+    not limit the requests to /jwt and /chpass
+  - redirect http to https
+  - limit the number of the sessions, and do not save the sessions to
+    a file
+  - restrict the permission of the war file, which includes the client
+    secret and the password of the database
+* update the version of Tomcat in doc/ja/installation.md to 10.1.62
 
 ### Upgrade notes
 * no change is required for the database schema and the passphrases

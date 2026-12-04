@@ -98,13 +98,13 @@ tomcat10以上が必要なのでパッケージが存在しなければ下記の
 
 tomcat10をダウンロードして解凍する。
 今後の運用のためにシンボリックリンクも作成しておく。
-本書ではバージョン10.1.31を利用しているが新しいバージョンが
+本書ではバージョン10.1.62を利用しているが新しいバージョンが
 リリースされている場合にはバージョンを置き換えることで利用できる。
 
 ```
-$ wget https://archive.apache.org/dist/tomcat/tomcat-10/v10.1.31/bin/apache-tomcat-10.1.31.tar.gz
-$ sudo tar -xf apache-tomcat-10.1.31.tar.gz -C /opt
-$ sudo ln -s /opt/apache-tomcat-10.1.31 /opt/tomcat
+$ wget https://archive.apache.org/dist/tomcat/tomcat-10/v10.1.62/bin/apache-tomcat-10.1.62.tar.gz
+$ sudo tar -xf apache-tomcat-10.1.62.tar.gz -C /opt
+$ sudo ln -s /opt/apache-tomcat-10.1.62 /opt/tomcat
 ```
 
 tomcatの実行用ユーザtomcatを作成する。
@@ -122,7 +122,7 @@ tomcatの実行用ユーザtomcatを作成する。
 ファイルのオーナーをtomcatに変更する。
 
 ```
-# chown -R tomcat: /opt/apache-tomcat-10.1.31
+# chown -R tomcat: /opt/apache-tomcat-10.1.62
 ```
 
 シェルスクリプトを実行可能にする。
@@ -181,6 +181,26 @@ WantedBy=multi-user.target
 ```
 
 「secret=」に続けてapache httpdからtomcatへの連携アクセスに用いるパスワードを設定する。本書では仮にSECRETとする。
+
+### セッションの設定
+
+```
+# vi /opt/tomcat/conf/context.xml
+```
+
+`</Context>` の直前に下記を追加する。
+
+```
+    <Manager pathname="" maxActiveSessions="100000" />
+```
+
+  - pathname=""
+
+    tomcat の停止時にセッションをファイルに保存しない。ログイン中のセッションにはリフレッシュトークンが含まれるため、ファイルに保存しないようにする。tomcat を再起動すると、Web 画面にログイン中のユーザは再度ログインが必要となる。
+
+  - maxActiveSessions
+
+    セッション数の上限。セッションは未認証のアクセスでも作成されるため、大量のアクセスによりメモリが不足することを防ぐ。上限に達すると Web 画面へのアクセスはエラーとなるが、jwt-logon、jwt-agent からのアクセスはセッションを利用しないため影響を受けない。有効期限が切れたセッションが削除されるとアクセスできるようになる。ログインしていないセッションの有効期限は `jwt-server.login-timeout` で設定する。
 
 ### tomcatサービス登録および起動
 
@@ -300,6 +320,10 @@ OIDC対応前の設定から移行する場合は、`spring.security.oauth2.clie
 
     データベースのスキーマの生成方法を設定する。`none` のまま変更しないこと。`update` を設定すると、トークンを格納するカラムの型が変更され、トークンを保存できなくなる。
 
+  - jwt-server.login-timeout（省略可）
+
+    ログインしていないセッションの有効期限を秒で設定する。省略時は 600 秒である。セッションは未認証のアクセスでも作成されるため、ログインするまでは短い有効期限とする。アイデンティティプロバイダーでのログインにこれより長い時間がかかると、ログインに失敗する。ログイン後の有効期限は tomcat の設定（省略時は30分）に従う。
+
   - jwt-server.idp-connect-timeout, jwt-server.idp-read-timeout（省略可）
 
     アイデンティティプロバイダーのトークンエンドポイントへの接続、および応答待ちのタイムアウトを秒で設定する。省略時はそれぞれ 10 秒、30 秒である。アイデンティティプロバイダーが応答しない場合、この時間が経過するとエラーとなり、保存されているトークンは変更されない。リフレッシュトークンのローテーションを利用している場合、応答待ちのタイムアウトを短くしすぎると、更新後のリフレッシュトークンを受け取れずパスフレーズの再発行が必要になることがある。
@@ -314,7 +338,13 @@ $ mvn package
 ### JWT Serverのデプロイ
 
 ```
-$ sudo cp target/jwt-server.war /opt/tomcat/webapps/ROOT.war
+$ sudo install -o tomcat -g tomcat -m 600 target/jwt-server.war /opt/tomcat/webapps/ROOT.war
+```
+
+`application.properties` はクライアントのシークレットとデータベースのパスワードを含み、warファイルにも格納される。warファイルは上記のように tomcat ユーザのみが読めるようにする。ソースコードのディレクトリも他のユーザが読めないようにする。
+
+```
+$ chmod 700 .
 ```
 
 ## apache httpd のインストールと設定
@@ -339,6 +369,25 @@ SELinuxの設定を変更し、tomcatへのネットワーク接続を許可す�
 ```
 # setsebool -P httpd_can_network_connect 1
 ```
+
+### http から https へのリダイレクト
+
+`ProxyPass` の設定は http（80番ポート）にも適用される。http でアクセスするとパスフレーズやトークンが暗号化されずに送受信されるため、http へのアクセスはすべて https にリダイレクトする。https（mod_ssl）は設定済とする。
+
+```
+# vi /etc/httpd/conf.d/redirect.conf
+```
+
+（新規作成）
+
+```
+<VirtualHost *:80>
+    RewriteEngine On
+    RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
+</VirtualHost>
+```
+
+80番ポートを利用しない場合は、`/etc/httpd/conf/httpd.conf` の `Listen 80` をコメントにしてもよい。
 
 ### リクエスト数の制限（推奨）
 
@@ -433,6 +482,20 @@ tomcat、apache httpd の順で起動します。
 # systemctl start tomcat
 # systemctl start httpd
 ```
+
+## 1.3.0 以前から 1.3.1 への更新
+
+データベース・スキーマ、設定プロパティ、発行済のパスフレーズの変更は不要である。
+
+保存されているトークンは、ユーザがアクセストークンを取得するか、パスフレーズを変更した時に新しい形式に変換される。1.3.0 以前の JWT Server は新しい形式を復号できず認証エラーとなるため、冗長構成の場合はすべてのサーバを同時に更新する。1.3.0 以前に戻す場合はパスフレーズの再発行が必要である。
+
+あわせて下記の設定を行うことを推奨する。
+
+  - tomcat を最新のバージョンに更新する
+  - 「セッションの設定」
+  - 「JWT Serverのデプロイ」の war ファイルのアクセス権
+  - 「http から https へのリダイレクト」
+  - 「リクエスト数の制限」
 
 ## 1.2.0 以前から 1.3.0 への更新
 
