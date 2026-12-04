@@ -55,6 +55,8 @@ Generating a passphrase in the browser uses the refresh token in the browser ses
 
 In a redundant setup, multiple JWT servers can still send the same refresh token while database replication is delayed or stopped. Keycloak may invalidate the tokens from that login if it detects reuse. Re-generate the passphrase to obtain new tokens.
 
+For this reason, it is recommended not to enable refresh token rotation in a redundant setup. Without rotation, a refresh token that has already been used remains valid until it expires, so a JWT server whose database is behind can still retrieve access tokens. If the replication stops for longer than the lifetime of the refresh token, retrievals on that server fail until the replication resumes and the stored token is updated.
+
 ### OAuth2 token setting
 
 Specify the claim for the user name.
