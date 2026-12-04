@@ -41,6 +41,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.HttpServerErrorException;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestTemplate;
 
@@ -316,9 +317,9 @@ public class JwtController {
             String jwt;
             try {
                 jwt = getJwt(refreshToken);
-            } catch (ResourceAccessException e) {
-                // cannot connect to the identity provider, or timed out.
-                // the stored tokens are not modified
+            } catch (ResourceAccessException | HttpServerErrorException e) {
+                // cannot connect to the identity provider, timed out,
+                // or a server error.  the stored tokens are not modified
                 LogUtils.error(e.toString());
                 return error(user, ipAddr, hostname, SERVER_DOWN);
             }
@@ -333,6 +334,12 @@ public class JwtController {
                     }
                 } catch (ParseException e) {
                     LogUtils.error(e.toString(), e);
+                }
+
+                if (accessToken == null) {
+                    // do not record this as an issue of an access token
+                    LogUtils.error("no access token in the response of the identity provider");
+                    return error(user, ipAddr, hostname, UNEXPECTED_ERROR);
                 }
 
                 try {

@@ -4,10 +4,8 @@ import static org.oss_tsukuba.dao.Error.*;
 
 import java.security.Principal;
 import java.nio.charset.StandardCharsets;
-import java.text.SimpleDateFormat;
 import java.time.Instant;
 import java.util.Base64;
-import java.util.Date;
 
 import org.json.simple.JSONObject;
 import org.json.simple.parser.JSONParser;
@@ -21,6 +19,7 @@ import org.oss_tsukuba.dao.TokenTimeRepository;
 import org.oss_tsukuba.oauth2.EnhancedOAuth2AuthenticationToken;
 import org.oss_tsukuba.utils.CryptUtil;
 import org.oss_tsukuba.utils.Damm;
+import org.oss_tsukuba.utils.DateUtil;
 import org.oss_tsukuba.utils.OidcUtil;
 import org.oss_tsukuba.utils.LogUtils;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -71,8 +70,6 @@ public class TokenServiceImpl implements TokenService {
 
     private static String EXP_CLAIM = "exp";
 
-    static private SimpleDateFormat df = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss");
-
     private String getExpDate(String token) {
         String[] jwts = token.split("\\.");
         String date = "";
@@ -88,7 +85,7 @@ public class TokenServiceImpl implements TokenService {
                 }
                 Instant instant = Instant.ofEpochSecond(exp.longValue());
 
-                return df.format(Date.from(instant));
+                return DateUtil.format(instant);
             } catch (ParseException | IllegalArgumentException e) {
                 LogUtils.error(e.toString(), e);
             }
@@ -106,7 +103,7 @@ public class TokenServiceImpl implements TokenService {
         Object expiresIn = response.get("expires_in");
         if (expiresIn instanceof Number) {
             Instant expiresAt = requestedAt.plusSeconds(((Number) expiresIn).longValue());
-            return df.format(Date.from(expiresAt));
+            return DateUtil.format(expiresAt);
         }
         return "";
     }

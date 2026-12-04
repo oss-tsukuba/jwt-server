@@ -116,6 +116,11 @@ If you specify this, you can get a passphrase for `${USER}` to retrieve an acces
 curl -X POST -d "user=${USER}" -d "password=${PASSWORD}" -d "passphrase=${PASSPHRASE}" https://${HOST}/jwt-server/init_jwt
 ```
 
+Do not specify this in production, and remove this setting after use.
+
+- "Only once" is kept in memory.  The API can be used again every time the JWT server is restarted, and can be used on each of the redundant JWT servers, as long as this setting remains.
+- The tokens are stored for the `user` parameter as it is, which is the user name to log in to the identity provider.  It is not checked against the user claim (`user-claim`) of the issued token.  If they are different, someone who knows the initial passphrase and has an account of the identity provider can overwrite the stored tokens of another user.
+
 The following settings are optional.
 
 ```

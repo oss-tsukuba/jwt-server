@@ -30,6 +30,18 @@ Release note for JWT server 1.3.1
 
 ### Updated features
 * update Spring Boot from 3.3.3 to 3.5.16, and MySQL Connector/J
+* use the default algorithm of SecureRandom to generate a passphrase
+  instead of SHA1PRNG
+
+### Bug fixes
+* fix the dates displayed in the web pages.  The date formatters were
+  shared by the request threads, which could display a wrong date by
+  concurrent requests, and the year of the date of issue was wrong
+  around the new year
+* /jwt records an error instead of an issue of an access token, when
+  the response of the identity provider does not include an access
+  token.  It records "server down" instead of "invalid passphrase",
+  when the identity provider returns a server error
 
 ### Documentation
 * describe the following settings in README.md and
@@ -41,6 +53,9 @@ Release note for JWT server 1.3.1
     a file
   - restrict the permission of the war file, which includes the client
     secret and the password of the database
+* describe that the initial passphrase (`jwt-server.passphrase`) should
+  not be specified in production, since /init_jwt can be used again
+  after a restart, and does not check the user claim
 * update the version of Tomcat in doc/ja/installation.md to 10.1.62
 
 ### Upgrade notes
