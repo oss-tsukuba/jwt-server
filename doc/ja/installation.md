@@ -1,7 +1,7 @@
 # JWT Server インストール手順
 
 コマンドプロンプトが「#」の場合はroot権限、「$」の場合は一般ユーザ権限での実行を意味する。
-また、IdPサーバとしてKeycloakの利用を前提とする。Keycloak側の設定は [keycloak.md](keycloak.md) を参照する。
+また、IdPサーバとしてOpenID Connect（OIDC）に対応したアイデンティティプロバイダーを利用できる。本書ではKeycloakを例に説明する。Keycloak側の設定は [keycloak.md](keycloak.md) を参照する。
 
 ## OS
 
@@ -274,7 +274,7 @@ OIDC対応前の設定から移行する場合は、`spring.security.oauth2.clie
 
   - spring.security.oauth2.client.registration.oidc.scope
 
-    要求するScopeをカンマ区切りで設定する。`openid` を必ず含め、Keycloakやアプリケーションの設定に応じて必要なScopeを追加する。
+    要求するScopeをカンマ区切りで設定する。`openid` を必ず含め、アイデンティティプロバイダーやアプリケーションの設定に応じて必要なScopeを追加する。
 
   - spring.security.oauth2.client.registration.oidc.authorization-grant-type
 
@@ -282,7 +282,7 @@ OIDC対応前の設定から移行する場合は、`spring.security.oauth2.clie
 
   - spring.security.oauth2.client.provider.oidc.issuer-uri
 
-    レルムを含めたKeycloakサーバのURLを設定する。Keycloakのバージョンや設定によってはパスに `/auth` を含まない（例: `https://keycloak.example.org/realms/REALM`）ので、利用環境に合わせる。
+    アイデンティティプロバイダーのIssuer URIを設定する。Keycloakの場合はレルムを含めたURLである。Keycloakのバージョンや設定によってはパスに `/auth` を含まない（例: `https://keycloak.example.org/realms/REALM`）ので、利用環境に合わせる。
 
   - user-claim
 

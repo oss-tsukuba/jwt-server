@@ -75,12 +75,12 @@
       </span>
 
        <div th:if="${error == 1}" class="h3">
-      Possibly Keycloak is down
+      Possibly the identity provider (IdP) is down
        </div>
        <div th:if="${error == 2}" class="h3">
       Unexpected Error Occurred
       <br>
-      Possibly Keycloak setup problem
+      Possibly a setup problem of the identity provider (IdP)
        </div>
        <div th:if="${error == 1 || error == 2}" class="h3">
       Please contact your administrator
