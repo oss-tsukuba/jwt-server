@@ -88,8 +88,11 @@ Release note for JWT server 1.3.1
 * update the version of Tomcat in doc/ja/installation.md to 10.1.62
 
 ### Upgrade notes
-* no change is required for the database schema and the passphrases
-  issued by 1.3.0 or earlier.  The stored tokens of a user are
+* it is recommended to add the indexes on the `user` column of the
+  `errors` and `issues` tables (see README.md for the procedure).
+  The JWT server works without them
+* no other change is required for the database schema, and no change
+  for the passphrases issued by 1.3.0 or earlier.  The stored tokens of a user are
   converted to the new format when the user obtains an access token
   or changes the passphrase
 * JWT server 1.3.0 or earlier cannot decrypt the tokens in the new
