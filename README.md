@@ -70,6 +70,8 @@ user-claim=${USERCLAIM}
 
 If this setting is missing, the `preferred_username` claim is used.
 
+The claim must identify the user uniquely, and must not be changeable by the user. The stored tokens, the authentication errors and the dates of issue are kept for each value of the claim. If users can change the value, a user who changes it to the name of another user can overwrite the stored tokens of that user, which makes the passphrase of that user invalid, and can see the authentication errors and the dates of issue of that user. Depending on the identity provider and its settings, `preferred_username` can be changed by the user. In that case, specify a claim that cannot be changed.
+
 ### Database settings
 
 Create a user `${USER}` and a database `${DB}` with `ddl/jwt-server.ddl`.
