@@ -77,15 +77,15 @@
        <div th:if="${error == 1}" class="h3">
       Possibly Keycloak is down
        </div>
-       <div th:if="${error == 2}", class="h3">
+       <div th:if="${error == 2}" class="h3">
       Unexpected Error Occurred
       <br>
       Possibly Keycloak setup problem
        </div>
-       <div th:if="${error == 1 || error == 2}", class="h3">
+       <div th:if="${error == 1 || error == 2}" class="h3">
       Please contact your administrator
        </div>
-       <div th:if="${error == 3}", class="h3">
+       <div th:if="${error == 3}" class="h3">
        Possibly Unauthorized <br>
        Try Logging Out using "IdP Logout"
        </div>
