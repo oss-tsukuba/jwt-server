@@ -82,7 +82,10 @@
       <br>
       Possibly a setup problem of the identity provider (IdP)
        </div>
-       <div th:if="${error == 1 || error == 2}" class="h3">
+       <div th:if="${error == 4}" class="h3">
+      Failed to Store the Token
+       </div>
+       <div th:if="${error == 1 || error == 2 || error == 4}" class="h3">
       Please contact your administrator
        </div>
        <div th:if="${error == 3}" class="h3">
