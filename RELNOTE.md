@@ -29,6 +29,8 @@ Release note for JWT server 1.3.1
 
 ### Updated features
 * update Spring Boot from 3.3.3 to 3.5.16, and MySQL Connector/J
+* do not mention Keycloak in the error messages of the web page,
+  since OIDC identity providers other than Keycloak are supported
 * use the default algorithm of SecureRandom to generate a passphrase
   instead of SHA1PRNG
 
@@ -78,6 +80,11 @@ Release note for JWT server 1.3.1
 * correct the requirements to Apache Maven 3.6.3 or later, and
   Tomcat 10.1 or later
 * describe `contact-info` and `replicated-jwt-servers` in README.md
+* describe the settings for an OIDC identity provider in README.md
+  and doc/ja/installation.md, which assumed Keycloak.  Keycloak is
+  used as an example
+* recommend not to enable refresh token rotation for redundant JWT
+  servers
 * update the version of Tomcat in doc/ja/installation.md to 10.1.62
 
 ### Upgrade notes
