@@ -37,6 +37,23 @@ Release note for JWT server 1.3.1
   shared by the request threads, which could display a wrong date by
   concurrent requests, and the year of the date of issue was wrong
   around the new year
+* fix the stored tokens being revoked by the identity provider when
+  refresh token rotation is enabled, since a refresh token that had
+  already been used was used again
+  - access tokens are retrieved at the same time with the same
+    passphrase.  /jwt, /chpass and the generation of a token are now
+    serialized for each user within a JWT server
+  - a token is re-generated in the same browser session after an
+    access token was retrieved by jwt-agent or jwt-logon.  It failed
+    with "Possibly Unauthorized".  The user is now authenticated again
+    by the identity provider, without a login page when the user is
+    still logged in, and the newly issued tokens are stored.  The
+    used refresh token is not sent to the identity provider
+  - redundant JWT servers with delayed or stopped replication remain
+    a limitation (see README.md)
+* authenticate again when a token is generated after the session of
+  the identity provider ended, instead of displaying "Possibly
+  Unauthorized"
 * /jwt records an error instead of an issue of an access token, when
   the response of the identity provider does not include an access
   token.  It records "server down" instead of "invalid passphrase",
