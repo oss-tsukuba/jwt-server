@@ -1,5 +1,7 @@
 package org.oss_tsukuba;
 
+import java.io.IOException;
+import java.io.Serializable;
 import java.security.Principal;
 import java.text.DateFormat;
 import java.text.SimpleDateFormat;
@@ -8,6 +10,7 @@ import java.time.OffsetDateTime;
 import java.util.Date;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.oss_tsukuba.dao.Error;
 import org.oss_tsukuba.dao.ErrorRepository;
@@ -15,6 +18,7 @@ import org.oss_tsukuba.dao.Issue;
 import org.oss_tsukuba.dao.IssueRepository;
 import org.oss_tsukuba.dao.TokenTime;
 import org.oss_tsukuba.dao.TokenTimeRepository;
+import org.oss_tsukuba.oauth2.EnhancedOAuth2AuthenticationToken;
 import org.oss_tsukuba.service.TokenService;
 import org.oss_tsukuba.utils.IssueUtil;
 import org.oss_tsukuba.utils.OidcUtil;
@@ -23,6 +27,11 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.oauth2.client.web.DefaultOAuth2AuthorizationRequestResolver;
+import org.springframework.security.oauth2.client.web.HttpSessionOAuth2AuthorizationRequestRepository;
+import org.springframework.security.oauth2.core.OAuth2AuthorizationException;
+import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -30,9 +39,18 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletRequestWrapper;
+import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpSession;
 
 @Controller
 public class PassphraseController {
+
+    private static final String REAUTHORIZATION = PassphraseController.class.getName() + ".reauthorization";
+
+    private record Reauthorization(String state, String user, String principalName,
+            AtomicReference<String> authorizedAccessToken) implements Serializable {
+    }
 
     @Autowired
     private TokenService tokenService;
@@ -45,6 +63,12 @@ public class PassphraseController {
 
     @Autowired
     private TokenTimeRepository tokenTimeRepository;
+
+    @Autowired
+    private DefaultOAuth2AuthorizationRequestResolver authorizationResolver;
+
+    @Autowired
+    private HttpSessionOAuth2AuthorizationRequestRepository authorizationRequests;
 
     @Value("${user-claim:}")
     private String userClaim;
@@ -108,13 +132,69 @@ public class PassphraseController {
     }
 
     @PostMapping(path = "/passphrase")
-    public String getPassphrase(Principal principal, Model model, HttpServletRequest request) {
+    public String getPassphrase(Principal principal, Model model, HttpServletRequest request,
+            HttpServletResponse response) throws IOException {
         String user = getUserName(principal);
 
-        model.addAttribute("error", 0);
-        tokenService.getToken(principal, model);
+        try {
+            return generatePassphrase(principal, user, model, request, true);
+        } catch (OAuth2AuthorizationException e) {
+            if (!OAuth2ErrorCodes.INVALID_GRANT.equals(e.getError().getErrorCode())
+                    || !(principal instanceof EnhancedOAuth2AuthenticationToken token)) {
+                throw e;
+            }
+            // The explicit-registration resolver defaults {action} to "authorize".
+            HttpServletRequest loginRequest = new HttpServletRequestWrapper(request) {
+                @Override
+                public String getParameter(String name) {
+                    return "action".equals(name) ? "login" : super.getParameter(name);
+                }
+            };
+            var authorization = authorizationResolver.resolve(loginRequest, token.getAuthorizedClientRegistrationId());
+            request.getSession().setAttribute(REAUTHORIZATION, new Reauthorization(
+                    authorization.getState(), user, principal.getName(), new AtomicReference<>()));
+            authorizationRequests.saveAuthorizationRequest(authorization, request, response);
+            response.sendRedirect(authorization.getAuthorizationRequestUri());
+            return null;
+        }
+    }
 
-        String uri = ServletUriComponentsBuilder.fromCurrentRequestUri().toUriString();
+    boolean completeReauthorization(HttpServletRequest request, HttpServletResponse response,
+            Authentication authentication) throws IOException {
+        HttpSession session = request.getSession(false);
+        if (session == null || !(session.getAttribute(REAUTHORIZATION) instanceof Reauthorization pending)
+                || !pending.state().equals(request.getParameter("state"))
+                || !(authentication instanceof EnhancedOAuth2AuthenticationToken token)
+                || !pending.principalName().equals(token.getName())
+                || !pending.user().equals(OidcUtil.getUserName(token, userClaim))
+                || !pending.authorizedAccessToken().compareAndSet(null, token.getAccessToken().getTokenValue())) {
+            return false;
+        }
+        response.sendRedirect(response.encodeRedirectURL(request.getContextPath() + "/passphrase"));
+        return true;
+    }
+
+    @GetMapping(path = "/passphrase")
+    public String getPassphraseAfterReauthorization(Principal principal, Model model, HttpServletRequest request) {
+        HttpSession session = request.getSession(false);
+        if (session != null && session.getAttribute(REAUTHORIZATION) instanceof Reauthorization pending
+                && principal instanceof EnhancedOAuth2AuthenticationToken token) {
+            String authorized = pending.authorizedAccessToken().get();
+            // An empty marker keeps this request consumed even if the callback is repeated.
+            if (token.getAccessToken().getTokenValue().equals(authorized)
+                    && pending.authorizedAccessToken().compareAndSet(authorized, "")) {
+                return generatePassphrase(principal, pending.user(), model, request, false);
+            }
+        }
+        return "redirect:menu";
+    }
+
+    private String generatePassphrase(Principal principal, String user, Model model, HttpServletRequest request,
+            boolean refresh) {
+        model.addAttribute("error", 0);
+        tokenService.getToken(principal, model, refresh);
+
+        String uri = ServletUriComponentsBuilder.fromRequestUri(request).toUriString();
         uri = uri.replace("passphrase", "");
         model.addAttribute("uri", "-s " + uri);
 

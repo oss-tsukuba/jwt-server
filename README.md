@@ -49,13 +49,11 @@ When upgrading, rename `spring.security.oauth2.client.registration.keycloak.*` t
 
 #### Refresh token rotation
 
-The JWT server works with refresh token rotation ("Revoke Refresh Token" in the realm settings of Keycloak), since it stores the new refresh token each time an access token is retrieved. However, when a refresh token that has already been used is used again, Keycloak revokes all the tokens of that login, and the token stored in the JWT server stops working. This happens in the following cases.
+With refresh token rotation enabled ("Revoke Refresh Token" in Keycloak), the JWT server stores each new refresh token. On a single JWT server, token operations for the same user run one at a time.
 
-- A token is re-generated in the same browser session after `jwt-agent` or `jwt-logon` retrieved an access token. The re-generation fails with "Possibly Unauthorized". Log out by "IdP Logout" and log in again before re-generating.
-- Access tokens are retrieved at the same time from multiple hosts with the same passphrase.
-- The JWT servers are redundant, and access tokens are retrieved on multiple JWT servers while the database replication is delayed or stopped.
+Generating a passphrase in the browser first tries the refresh token in the browser session. If the identity provider rejects it with `invalid_grant`, for example because `jwt-agent` or `jwt-logon` has already used it, the JWT server starts the authorization flow and stores the newly issued tokens after successful authentication.
 
-To recover, log out by "IdP Logout", log in again, and re-generate the token.
+In a redundant setup, multiple JWT servers can still send the same refresh token while database replication is delayed or stopped. Keycloak may invalidate the tokens from that login if it detects reuse. Re-generate the passphrase to obtain new tokens.
 
 ### OAuth2 token setting
 

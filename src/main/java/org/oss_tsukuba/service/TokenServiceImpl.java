@@ -34,6 +34,9 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.oauth2.client.registration.ClientRegistration;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
+import org.springframework.security.oauth2.core.OAuth2AuthorizationException;
+import org.springframework.security.oauth2.core.OAuth2Error;
+import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
 import org.springframework.security.oauth2.core.OAuth2RefreshToken;
 import org.springframework.stereotype.Service;
 import org.springframework.ui.Model;
@@ -119,7 +122,7 @@ public class TokenServiceImpl implements TokenService {
     }
 
     @Override
-    public void getToken(Principal principal, Model model) {
+    public void getToken(Principal principal, Model model, boolean refresh) {
         String jwt = null;
 
         if (principal instanceof EnhancedOAuth2AuthenticationToken) {
@@ -158,13 +161,11 @@ public class TokenServiceImpl implements TokenService {
                 HttpEntity<MultiValueMap<String, String>> request = new HttpEntity<>(params, headers);
 
                 Instant requestedAt = Instant.now();
-                ResponseEntity<String> result = restTemplate.postForEntity(url, request, String.class);
+                ResponseEntity<String> result = refresh ? restTemplate.postForEntity(url, request, String.class) : null;
 
-                HttpStatusCode responseHttpStatus = result.getStatusCode();
-
-                if (responseHttpStatus.equals(HttpStatus.OK)) { // 200
+                if (result != null && result.getStatusCode() == HttpStatus.OK && result.hasBody()) {
                     jwt = result.getBody();
-                } else {
+                } else if (refresh) {
                     model.addAttribute("error", 2);
                     Error error = new Error(user, "", "jwt-server", UNEXPECTED_ERROR);
                     errorRepository.save(error);
@@ -173,20 +174,22 @@ public class TokenServiceImpl implements TokenService {
                             error.getIpAddr()));
                 }
 
-                if (jwt != null) {
-                    LogUtils.trace(jwt);
-
-                    String accessToken = null;
-                    String refreshToken = null;
-                    String expDate = "";
+                if (jwt != null || !refresh) {
+                    String accessToken;
+                    String refreshToken;
+                    String expDate;
 
                     try {
-                        JSONObject js = (JSONObject) new JSONParser().parse(jwt);
-                        accessToken = (String) js.get("access_token");
-                        refreshToken = (String) js.get("refresh_token");
-                        expDate = getExpDate(accessToken, js, requestedAt);
-                        
-                        if (refreshToken != null) {
+                        JSONObject js = refresh ? (JSONObject) new JSONParser().parse(jwt) : null;
+                        accessToken = refresh ? (String) js.get("access_token")
+                                : oauth2token.getAccessToken().getTokenValue();
+                        refreshToken = refresh ? (String) js.get("refresh_token") : rToken;
+                        expDate = refresh ? getExpDate(accessToken, js, requestedAt) : getExpDate(accessToken);
+                        if (!refresh && expDate.isEmpty() && oauth2token.getAccessToken().getExpiresAt() != null) {
+                            expDate = df.format(Date.from(oauth2token.getAccessToken().getExpiresAt()));
+                        }
+
+                        if (refresh && refreshToken != null) {
                             oauth2token.setRefreshToken(
                                 new OAuth2RefreshToken(refreshToken, Instant.now())
                             );
@@ -195,6 +198,8 @@ public class TokenServiceImpl implements TokenService {
                         }
                     } catch (ParseException e) {
                         LogUtils.error(e.toString(), e);
+                        model.addAttribute("error", 2);
+                        return;
                     }
 
                     Damm dmm = new Damm();
@@ -227,10 +232,13 @@ public class TokenServiceImpl implements TokenService {
                     }
                 }
             } catch (RestClientException e) {
-                Error error = null;
+                Error error;
 
-                if (e instanceof HttpClientErrorException &&
-                        ((HttpClientErrorException) e).getStatusCode()== HttpStatus.BAD_REQUEST) {
+                if (e instanceof HttpClientErrorException clientError
+                        && clientError.getStatusCode() == HttpStatus.BAD_REQUEST) {
+                    if (isInvalidGrant(clientError)) {
+                        throw new OAuth2AuthorizationException(new OAuth2Error(OAuth2ErrorCodes.INVALID_GRANT), e);
+                    }
                     model.addAttribute("error", 3);
                     error = new Error(user, "", "jwt-server", UNAUTHORIZED);
                 } else {
@@ -244,6 +252,15 @@ public class TokenServiceImpl implements TokenService {
             } finally {
                 userLock.unlock(user);
             }
+        }
+    }
+
+    private boolean isInvalidGrant(HttpClientErrorException error) {
+        try {
+            return new JSONParser().parse(error.getResponseBodyAsString()) instanceof JSONObject json
+                    && OAuth2ErrorCodes.INVALID_GRANT.equals(json.get("error"));
+        } catch (ParseException e) {
+            return false;
         }
     }
 

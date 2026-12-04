@@ -6,7 +6,7 @@ import org.springframework.ui.Model;
 
 public interface TokenService {
 
-    void getToken(Principal principal, Model model);
+    void getToken(Principal principal, Model model, boolean refresh);
 
     String getToken(String user, String pass);
 }

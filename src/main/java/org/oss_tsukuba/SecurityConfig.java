@@ -12,19 +12,22 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.oauth2.client.oidc.authentication.OidcIdTokenDecoderFactory;
 import org.springframework.security.oauth2.client.oidc.web.logout.OidcClientInitiatedLogoutSuccessHandler;
 import org.springframework.security.oauth2.client.registration.ClientRegistration;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
+import org.springframework.security.oauth2.client.web.DefaultOAuth2AuthorizationRequestResolver;
+import org.springframework.security.oauth2.client.web.HttpSessionOAuth2AuthorizationRequestRepository;
 import org.springframework.security.oauth2.client.web.OAuth2LoginAuthenticationFilter;
+import org.springframework.security.oauth2.client.web.OAuth2AuthorizationRequestRedirectFilter;
 import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
 import org.springframework.security.oauth2.jwt.JwtDecoderFactory;
 import org.springframework.security.oauth2.jwt.BadJwtException;
 import org.springframework.security.web.DefaultSecurityFilterChain;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.SavedRequestAwareAuthenticationSuccessHandler;
 
 @Configuration
 @EnableWebSecurity
@@ -42,17 +45,38 @@ public class SecurityConfig  {
     
     
     @Bean
-    public SecurityFilterChain web(HttpSecurity http) throws Exception {
+    public DefaultOAuth2AuthorizationRequestResolver authorizationResolver() {
+        return new DefaultOAuth2AuthorizationRequestResolver(clientRegistrationRepository,
+                OAuth2AuthorizationRequestRedirectFilter.DEFAULT_AUTHORIZATION_REQUEST_BASE_URI);
+    }
+
+    @Bean
+    public HttpSessionOAuth2AuthorizationRequestRepository authorizationRequests() {
+        return new HttpSessionOAuth2AuthorizationRequestRepository();
+    }
+
+    @Bean
+    public SecurityFilterChain web(HttpSecurity http, PassphraseController passphrases,
+            DefaultOAuth2AuthorizationRequestResolver resolver,
+            HttpSessionOAuth2AuthorizationRequestRepository requests) throws Exception {
+        var defaultSuccess = new SavedRequestAwareAuthenticationSuccessHandler();
         http.authorizeHttpRequests(
                 authorize -> authorize
-                        .requestMatchers("/css/**", "/img/**", "/js/**",
+                        .requestMatchers("/css/**", "/img/**", "/js/**", "/favicon.ico",
                             "/jwt", "/chpass", "/init_jwt",
                             "/webjars/**", "/error").permitAll()
                         .requestMatchers("/", "/menu*", "/passphrase*",
                             "/errors*", "/issues*").authenticated())
                 .csrf(csrf -> csrf
                         .ignoringRequestMatchers("/jwt", "/chpass", "/init_jwt"))
-                .oauth2Login(Customizer.withDefaults())
+                .oauth2Login(oauth -> oauth
+                        .authorizationEndpoint(endpoint -> endpoint.authorizationRequestResolver(resolver)
+                                .authorizationRequestRepository(requests))
+                        .successHandler((request, response, authentication) -> {
+                            if (!passphrases.completeReauthorization(request, response, authentication)) {
+                                defaultSuccess.onAuthenticationSuccess(request, response, authentication);
+                            }
+                        }))
                 .logout(logout -> logout
                         .logoutUrl("/logout")
                         .logoutSuccessHandler(oidcLogoutSuccessHandler())
