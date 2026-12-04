@@ -1,7 +1,7 @@
 # JWT Server インストール手順
 
 コマンドプロンプトが「#」の場合はroot権限、「$」の場合は一般ユーザ権限での実行を意味する。
-また、IdPサーバとしてKeycloakの利用を前提とする。Keycloak側の設定は [keycloak.md](keycloak.md) を参照する。
+また、IdPサーバとしてOpenID Connect（OIDC）に対応したアイデンティティプロバイダーを利用できる。本書ではKeycloakを例に説明する。Keycloak側の設定は [keycloak.md](keycloak.md) を参照する。
 
 ## OS
 
@@ -274,7 +274,7 @@ OIDC対応前の設定から移行する場合は、`spring.security.oauth2.clie
 
   - spring.security.oauth2.client.registration.oidc.scope
 
-    要求するScopeをカンマ区切りで設定する。`openid` を必ず含め、Keycloakやアプリケーションの設定に応じて必要なScopeを追加する。
+    要求するScopeをカンマ区切りで設定する。`openid` を必ず含め、アイデンティティプロバイダーやアプリケーションの設定に応じて必要なScopeを追加する。
 
   - spring.security.oauth2.client.registration.oidc.authorization-grant-type
 
@@ -282,7 +282,7 @@ OIDC対応前の設定から移行する場合は、`spring.security.oauth2.clie
 
   - spring.security.oauth2.client.provider.oidc.issuer-uri
 
-    レルムを含めたKeycloakサーバのURLを設定する。Keycloakのバージョンや設定によってはパスに `/auth` を含まない（例: `https://keycloak.example.org/realms/REALM`）ので、利用環境に合わせる。
+    アイデンティティプロバイダーのIssuer URIを設定する。Keycloakの場合はレルムを含めたURLである。Keycloakのバージョンや設定によってはパスに `/auth` を含まない（例: `https://keycloak.example.org/realms/REALM`）ので、利用環境に合わせる。
 
   - user-claim
 
@@ -327,6 +327,10 @@ OIDC対応前の設定から移行する場合は、`spring.security.oauth2.clie
   - jwt-server.idp-connect-timeout, jwt-server.idp-read-timeout（省略可）
 
     アイデンティティプロバイダーのトークンエンドポイントへの接続、および応答待ちのタイムアウトを秒で設定する。省略時はそれぞれ 10 秒、30 秒である。アイデンティティプロバイダーが応答しない場合、この時間が経過するとエラーとなり、保存されているトークンは変更されない。リフレッシュトークンのローテーションを利用している場合、応答待ちのタイムアウトを短くしすぎると、更新後のリフレッシュトークンを受け取れずトークンの再生成が必要になることがある。
+
+  - jwt-server.refresh-token-rotation（省略可）
+
+    アイデンティティプロバイダーでリフレッシュトークンのローテーション（Keycloak の「Revoke Refresh Token」）を有効にしている場合に `true` を設定する。省略時は `false` である。設定すると、Web 画面でトークンを再生成する際、セッション内のリフレッシュトークンが使用済みと分かる場合はそれを送らずに再認証を行い、アイデンティティプロバイダーに再利用として記録されることを避ける。ローテーションを有効にしていない場合は設定しないこと。詳細は [keycloak.md](keycloak.md) を参照する。
 
 ### JWT Serverのビルド
 

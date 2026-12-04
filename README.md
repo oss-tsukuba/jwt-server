@@ -1,6 +1,6 @@
 # JWT server
 
-JWT server is a web application that stores refresh tokens of OAuth2 securely, and provides the access token using [jwt-agent](https://github.com/oss-tsukuba/jwt-agent.git) and [jwt-logon](https://github.com/oss-tsukuba/jwt-logon.git). The JWT server assumes the use of Keycloak as an OpenID Connect (OIDC) identity provider.
+JWT server is a web application that stores refresh tokens of OAuth2 securely, and provides the access token using [jwt-agent](https://github.com/oss-tsukuba/jwt-agent.git) and [jwt-logon](https://github.com/oss-tsukuba/jwt-logon.git). The JWT server works with an OpenID Connect (OIDC) identity provider.  This document uses Keycloak as an example.
 
 When you log in to the JWT server, access information will be provided, which includes a user name and passphrase to retrieve an access token by `jwt-agent` or `jwt-logon`.
 
@@ -8,7 +8,7 @@ JWT servers can be redundant using DBMS multi-source replication.  When `jwt-age
 
 # System Requirements
 
- - [Keycloak](https://www.keycloak.org/)
+ - OpenID Connect (OIDC) identity provider, such as [Keycloak](https://www.keycloak.org/)
  - Web Application Server
  - DBMS (MySQL/MariaDB)
 
@@ -23,9 +23,9 @@ JWT servers can be redundant using DBMS multi-source replication.  When `jwt-age
 
 Change `src/main/resources/application.properties` for your environment.
 
-### Keycloak settings (OIDC)
+### Identity provider settings (OIDC)
 
-Specify the realm and confidential client on Keycloak. Register `https://${HOST}/jwt-server/login/oauth2/code/oidc` as a valid redirect URI of the client when the JWT server's URL is `https://${HOST}/jwt-server/`. Use `oidc` as both the registration ID and provider ID because the application looks up this registration by name.
+Register a confidential client on the identity provider (in a realm for Keycloak), and specify it as follows. Register `https://${HOST}/jwt-server/login/oauth2/code/oidc` as a valid redirect URI of the client when the JWT server's URL is `https://${HOST}/jwt-server/`. Use `oidc` as both the registration ID and provider ID because the application looks up this registration by name.
 
 Configuration example:
 
@@ -38,14 +38,14 @@ spring.security.oauth2.client.registration.oidc.authorization-grant-type=authori
 spring.security.oauth2.client.provider.oidc.issuer-uri=https://${KEYCLOAK}:443/auth/realms/${REALM}
 ```
 
-- `client-id`: Client ID registered with Keycloak
+- `client-id`: Client ID registered with the identity provider
 - `client-secret`: Secret for the client
 - `provider`: `oidc`
-- `scope`: Comma-separated scopes, including `openid`. Add any scopes required by your Keycloak configuration or application.
+- `scope`: Comma-separated scopes, including `openid`. Add any scopes required by the configuration of your identity provider or application.
 - `authorization-grant-type`: `authorization_code`
-- `issuer-uri`: Keycloak's issuer URI, including the realm. Use the path for your deployment (which may omit `/auth`). The application obtains endpoint URLs, including the token endpoint, through OIDC discovery.
+- `issuer-uri`: Issuer URI of the identity provider. For Keycloak, it includes the realm; use the path for your deployment (which may omit `/auth`). The application obtains endpoint URLs, including the token endpoint, through OIDC discovery.
 
-When upgrading, rename `spring.security.oauth2.client.registration.keycloak.*` to `spring.security.oauth2.client.registration.oidc.*` and `spring.security.oauth2.client.provider.keycloak.*` to `spring.security.oauth2.client.provider.oidc.*`, and change the registration's `provider` value from `keycloak` to `oidc`. The path of the redirect URI also changes from `/login/oauth2/code/keycloak` to `/login/oauth2/code/oidc`, so update the valid redirect URIs of the client on Keycloak.
+When upgrading, rename `spring.security.oauth2.client.registration.keycloak.*` to `spring.security.oauth2.client.registration.oidc.*` and `spring.security.oauth2.client.provider.keycloak.*` to `spring.security.oauth2.client.provider.oidc.*`, and change the registration's `provider` value from `keycloak` to `oidc`. The path of the redirect URI also changes from `/login/oauth2/code/keycloak` to `/login/oauth2/code/oidc`, so update the valid redirect URIs of the client on the identity provider.
 
 #### Refresh token rotation
 
@@ -53,7 +53,9 @@ With refresh token rotation enabled ("Revoke Refresh Token" in Keycloak), the JW
 
 Generating a passphrase in the browser first tries the refresh token in the browser session. If the identity provider rejects it with `invalid_grant`, for example because `jwt-agent` or `jwt-logon` has already used it, the JWT server starts the authorization flow and stores the newly issued tokens after successful authentication.
 
-In a redundant setup, multiple JWT servers can still send the same refresh token while database replication is delayed or stopped. Keycloak may invalidate the tokens from that login if it detects reuse. Re-generate the passphrase to obtain new tokens.
+This works, but the identity provider may treat the used refresh token as reuse.  For example, Keycloak records a `REFRESH_TOKEN_ERROR` event and revokes the tokens of that login each time.  To avoid it, specify `jwt-server.refresh-token-rotation=true` when refresh token rotation is enabled.  Then, if the JWT server knows that the refresh token in the browser session has already been used, because the stored token has been changed since the browser session stored it, it starts the authorization flow without sending the refresh token.  Do not specify it when refresh token rotation is not enabled; the user would be authenticated again without need each time a token is re-generated after `jwt-agent` or `jwt-logon` retrieved an access token.
+
+In a redundant setup, multiple JWT servers can still send the same refresh token while database replication is delayed or stopped. The identity provider may invalidate the tokens from that login if it detects reuse, as Keycloak does. Re-generate the passphrase to obtain new tokens.
 
 For this reason, it is recommended not to enable refresh token rotation in a redundant setup. Without rotation, a refresh token that has already been used remains valid until it expires, so a JWT server whose database is behind can still retrieve access tokens. If the replication stops for longer than the lifetime of the refresh token, retrievals on that server fail until the replication resumes and the stored token is updated.
 
@@ -108,6 +110,7 @@ replicated-jwt-servers=
 jwt-server.idp-connect-timeout=10
 jwt-server.idp-read-timeout=30
 jwt-server.login-timeout=600
+jwt-server.refresh-token-rotation=false
 ```
 
  - contact-info: Contact information of the administrator displayed in the error page.  It is displayed as HTML.
@@ -118,6 +121,8 @@ jwt-server.login-timeout=600
 
  - jwt-server.login-timeout: Timeout in seconds of a session until the user logs in.  The default is 600.  A session is created even by an unauthenticated access, so it expires early until the user logs in.  The login fails if it takes longer than this at the identity provider.  After the login, the timeout follows the setting of the web application server.
 
+ - jwt-server.refresh-token-rotation: Specify `true` when refresh token rotation is enabled on the identity provider ("Revoke Refresh Token" in Keycloak).  The default is `false`.  See "Refresh token rotation" above.
+
 ### Initial passphrase (for development and testing only)
 
 ```
@@ -126,7 +131,7 @@ jwt-server.passphrase=${PASSPHRASE}
 
  - jwt-server.passphrase: Initial passphrase.  It must be in the same format as the passphrases generated by the JWT server, for example, one generated before.
 
-If you specify this, you can get a passphrase for `${USER}` to retrieve an access token with the following command using a secret API when the JWT server's URL is `https://${HOST}/jwt-server/`.  This is useful for automated testing, where the passphrase needs to be obtained from the command line without a web browser.  This API can be used only once, and requires the direct access grants to be enabled for the client on Keycloak.
+If you specify this, you can get a passphrase for `${USER}` to retrieve an access token with the following command using a secret API when the JWT server's URL is `https://${HOST}/jwt-server/`.  This is useful for automated testing, where the passphrase needs to be obtained from the command line without a web browser.  This API can be used only once, and requires the resource owner password credentials grant to be enabled for the client on the identity provider (direct access grants in Keycloak).
 
 ```
 curl -X POST -d "user=${USER}" -d "password=${PASSWORD}" -d "passphrase=${PASSPHRASE}" https://${HOST}/jwt-server/init_jwt

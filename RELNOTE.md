@@ -47,7 +47,11 @@ Release note for JWT server 1.3.1
     access token was retrieved by jwt-agent or jwt-logon.  It failed
     with "Possibly Unauthorized".  The user is now authenticated again
     by the identity provider, without a login page when the user is
-    still logged in, and the newly issued tokens are stored
+    still logged in, and the newly issued tokens are stored.  When
+    `jwt-server.refresh-token-rotation=true` is specified, the used
+    refresh token is not sent to the identity provider, which would
+    record it as reuse.  Specify it only when refresh token rotation
+    is enabled
   - redundant JWT servers with delayed or stopped replication remain
     a limitation (see README.md)
 * authenticate again when a token is generated after the session of
