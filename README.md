@@ -15,7 +15,7 @@ JWT servers can be redundant using DBMS multi-source replication.  When `jwt-age
 # Build Requirements
 
 - JDK (17 or later)
-- Apache Maven (3.2 or later)
+- Apache Maven (3.6.3 or later)
 
 # Build jwt-server war file
 
@@ -98,7 +98,23 @@ ALTER TABLE `token_time`
 
 ### Other settings (optional)
 
-This is only for development and testing purposes.
+```
+contact-info=
+replicated-jwt-servers=
+jwt-server.idp-connect-timeout=10
+jwt-server.idp-read-timeout=30
+jwt-server.login-timeout=600
+```
+
+ - contact-info: Contact information of the administrator displayed in the error page.  It is displayed as HTML.
+
+ - replicated-jwt-servers: Space-separated URLs of the redundant JWT servers.  If specified, the usage of `jwt-agent` with all the JWT servers is displayed.
+
+ - jwt-server.idp-connect-timeout, jwt-server.idp-read-timeout: Timeouts in seconds to connect to the token endpoint of the identity provider, and to wait for its response.  The defaults are 10 and 30.  When the identity provider does not respond, the request fails after the timeout, and the stored tokens are not modified.  With refresh token rotation, if the read timeout is too short, the rotated refresh token may be lost, and the token needs to be re-generated.
+
+ - jwt-server.login-timeout: Timeout in seconds of a session until the user logs in.  The default is 600.  A session is created even by an unauthenticated access, so it expires early until the user logs in.  The login fails if it takes longer than this at the identity provider.  After the login, the timeout follows the setting of the web application server.
+
+### Initial passphrase (for development and testing only)
 
 ```
 jwt-server.passphrase=${PASSPHRASE}
@@ -112,6 +128,11 @@ If you specify this, you can get a passphrase for `${USER}` to retrieve an acces
 curl -X POST -d "user=${USER}" -d "password=${PASSWORD}" -d "passphrase=${PASSPHRASE}" https://${HOST}/jwt-server/init_jwt
 ```
 
+Do not specify this in production, and remove this setting after use, for the following reasons.
+
+- Whether the API has been used is kept only in memory.  As long as this setting remains, the API can be used again every time the JWT server is restarted, and once on each of the redundant JWT servers.
+- The tokens are stored for the `user` parameter as it is, which is the user name to log in to the identity provider.  It is not checked against the user claim (`user-claim`) of the issued token.  If they are different, someone who knows the initial passphrase and has an account of the identity provider can overwrite the stored tokens of another user.
+
 ## Build
 
 Build `target/jwt-server.war` with the following command.
@@ -122,4 +143,53 @@ mvn package
 
 # Deploy the JWT server
 
-Deploy `jwt-server.war` on the web application server such as Tomcat (10 or later).
+Deploy `jwt-server.war` on the web application server such as Tomcat (10.1 or later).  Use the latest release of the web application server.
+
+`application.properties` includes the client secret and the password of the database, and is stored in the war file.  Make the war file and the source directory readable only by the user who needs them, for example,
+
+```
+sudo install -o tomcat -g tomcat -m 600 target/jwt-server.war /opt/tomcat/webapps/ROOT.war
+```
+
+## Use https only
+
+The passphrases and the tokens are sent in cleartext if the JWT server is accessed by http.  Redirect http to https, or do not accept http, by the web server in front of the JWT server.  For example, for Apache HTTP Server,
+
+```
+<VirtualHost *:80>
+    RewriteEngine On
+    RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
+</VirtualHost>
+```
+
+## Limit the sessions
+
+A session is created even by an unauthenticated access to the web pages.  Limit the number of the sessions by the web application server, so that a flood of requests does not exhaust the memory.  For example, for Tomcat, add the following in `conf/context.xml`.  `pathname=""` disables saving the sessions, which include the refresh tokens of the logged-in users, to a file at shutdown.
+
+```
+<Manager pathname="" maxActiveSessions="100000" />
+```
+
+When the limit is reached, the web pages return an error until the sessions expire, but jwt-logon and jwt-agent are not affected since they do not use a session.
+
+## Limit the requests
+
+`/jwt` and `/chpass` are accessed by jwt-logon and jwt-agent without authentication.  The JWT server records the errors of a user who has a passphrase up to 30 times per minute for each client address (each /64 prefix for IPv6), but does not limit the requests themselves.  To prevent a flood of requests from making the service unavailable, and from filling the database with the errors, limit the requests by the web server or the load balancer in front of the JWT server.
+
+The following is an example for Apache HTTP Server with mod_qos.
+
+```
+QS_ErrorResponseCode 429
+# concurrent connections of a client address
+QS_SrvMaxConnPerIP 50
+# requests to /jwt and /chpass of a client address (600 requests in 60 seconds)
+# /init_jwt is for testing, and is included to be safe
+SetEnvIf Request_URI "^/(jwt|chpass|init_jwt)$" JwtApi=1
+QS_ClientEventLimitCount 600 60 JwtApi
+# concurrent requests to /jwt and /chpass of all clients
+QS_LocRequestLimitMatch "^/(jwt|chpass|init_jwt)$" 100
+```
+
+Note that many users may share a client address such as a login node or a NAT gateway, and that jwt-agent accesses the JWT server periodically.  When a client address exceeds the limit of `QS_ClientEventLimitCount`, all the requests from the address are rejected until the period expires.  If a load balancer or a reverse proxy is in front of the web server, limit the requests there, since the client address is the address of the proxy.
+
+The errors in the `errors` table are not deleted automatically.  Delete the old records if necessary.  See doc/ja/installation.md for details.

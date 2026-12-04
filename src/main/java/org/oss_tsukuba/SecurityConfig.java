@@ -26,8 +26,6 @@ import org.springframework.security.oauth2.jwt.BadJwtException;
 import org.springframework.security.web.DefaultSecurityFilterChain;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.AuthenticationSuccessHandler;
-import org.springframework.security.web.authentication.SavedRequestAwareAuthenticationSuccessHandler;
-import org.springframework.security.web.authentication.SimpleUrlAuthenticationSuccessHandler;
 
 import jakarta.servlet.http.HttpSession;
 
@@ -46,6 +44,9 @@ public class SecurityConfig  {
 
     @Autowired
     private TokenService tokenService;
+
+    @Autowired
+    private SessionTimeoutConfig sessionTimeoutConfig;
 
     
     
@@ -79,10 +80,12 @@ public class SecurityConfig  {
     }
 
     private AuthenticationSuccessHandler loginSuccessHandler() {
-        SavedRequestAwareAuthenticationSuccessHandler defaultHandler =
-                new SavedRequestAwareAuthenticationSuccessHandler();
-        SimpleUrlAuthenticationSuccessHandler generateHandler =
-                new SimpleUrlAuthenticationSuccessHandler("/passphrase");
+        // both restore the timeout of the session after the login
+        SessionTimeoutConfig.SuccessHandler defaultHandler = sessionTimeoutConfig.successHandler();
+        SessionTimeoutConfig.SuccessHandler generateHandler = sessionTimeoutConfig.successHandler();
+
+        generateHandler.setDefaultTargetUrl("/passphrase");
+        generateHandler.setAlwaysUseDefaultTargetUrl(true);
 
         // After the authentication requested for generating a token, go on to
         // the generation.  See PassphraseController.

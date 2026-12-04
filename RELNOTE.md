@@ -1,3 +1,79 @@
+Release note for JWT server 1.3.1
+=================================
+
+[2026.12.4]
+
+### Security fixes
+* generate an initialization vector (IV) for each encryption of the
+  stored tokens.  The access token and the refresh token of a user
+  were encrypted with the same key and the same IV, which allows
+  someone who can read the database and knows the access token to
+  recover the refresh token without the passphrase
+* fix a race condition in the key derivation.  Concurrent requests
+  could fail to decrypt the stored tokens, or could encrypt them with
+  an unintended key, which makes the passphrase unusable
+* prevent unauthenticated requests to /jwt and /chpass from exhausting
+  the resources of the server.  A failed request no longer sleeps,
+  which occupied a request thread for up to 4 seconds.  An error is
+  recorded only for a user who has a passphrase, and up to 30 errors
+  per minute for each client address (each /64 prefix for IPv6)
+* set timeouts to access the token endpoint of the identity provider.
+  Without them, the request threads were occupied when the identity
+  provider did not respond.  The timeouts can be changed by
+  `jwt-server.idp-connect-timeout` and `jwt-server.idp-read-timeout`
+  in seconds, and the defaults are 10 and 30
+* shorten the timeout of a session until the user logs in, since a
+  session is created even by an unauthenticated access.  The timeout
+  until the login can be changed by `jwt-server.login-timeout` in
+  seconds, and the default is 600
+
+### Updated features
+* update Spring Boot from 3.3.3 to 3.5.16, and MySQL Connector/J
+* use the default algorithm of SecureRandom to generate a passphrase
+  instead of SHA1PRNG
+
+### Bug fixes
+* fix the dates displayed in the web pages.  The date formatters were
+  shared by the request threads, which could display a wrong date by
+  concurrent requests, and the year of the date of issue was wrong
+  around the new year
+* /jwt records an error instead of an issue of an access token, when
+  the response of the identity provider does not include an access
+  token.  It records "server down" instead of "invalid passphrase",
+  when the identity provider returns a server error
+
+### Documentation
+* describe the following settings in README.md and
+  doc/ja/installation.md.  They are recommended
+  - limit the requests by the web server, since the JWT server does
+    not limit the requests to /jwt and /chpass
+  - redirect http to https
+  - limit the number of the sessions, and do not save the sessions to
+    a file
+  - restrict the permission of the war file, which includes the client
+    secret and the password of the database
+* describe that the initial passphrase (`jwt-server.passphrase`) should
+  not be specified in production, since /init_jwt can be used again
+  after a restart, and does not check the user claim
+* correct the requirements to Apache Maven 3.6.3 or later, and
+  Tomcat 10.1 or later
+* describe `contact-info` and `replicated-jwt-servers` in README.md
+* update the version of Tomcat in doc/ja/installation.md to 10.1.62
+
+### Upgrade notes
+* no change is required for the database schema and the passphrases
+  issued by 1.3.0 or earlier.  The stored tokens of a user are
+  converted to the new format when the user obtains an access token
+  or changes the passphrase
+* JWT server 1.3.0 or earlier cannot decrypt the tokens in the new
+  format, and it results in an authentication error.  For redundant
+  JWT servers, upgrade all the servers at the same time.  When
+  downgrading, re-generate the tokens by the web pages
+* the tokens not yet converted, and the tokens in the backups of the
+  database remain in the old format.  If the database or its backup
+  may have been disclosed, re-generate the tokens, and revoke the
+  refresh tokens at the identity provider
+
 Release note for JWT server 1.3.0
 =================================
 

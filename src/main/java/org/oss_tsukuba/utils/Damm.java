@@ -63,7 +63,6 @@
 
 package org.oss_tsukuba.utils;
 
-import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.util.HashSet;
 import java.util.Set;
@@ -159,11 +158,8 @@ public class Damm {
                     6, 4, 2, 0 } };
 
     public Damm() {
-        try {
-            sr = SecureRandom.getInstance("SHA1PRNG");
-        } catch (NoSuchAlgorithmException e) {
-            LogUtils.error(e.toString(), e);
-        }
+        // the default algorithm, which is the same as CryptUtil
+        sr = new SecureRandom();
     }
 
     public String getPassphrase() {
