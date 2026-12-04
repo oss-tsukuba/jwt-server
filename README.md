@@ -49,7 +49,7 @@ When upgrading, rename `spring.security.oauth2.client.registration.keycloak.*` t
 
 #### Refresh token rotation
 
-The JWT server works with refresh token rotation ("Revoke Refresh Token" in the realm settings of Keycloak), since it stores the new refresh token each time an access token is retrieved. Retrievals of access tokens for the same user are serialized on a JWT server, and a token is always generated from the tokens of a new authentication, so that a refresh token is not used twice.
+The JWT server works with refresh token rotation ("Revoke Refresh Token" in the realm settings of Keycloak), since it stores the new refresh token each time an access token is retrieved. Retrievals of access tokens for the same user are serialized on a JWT server, so that a refresh token is not used twice. For the same reason, when a token is generated after an access token was retrieved with the stored token, or when the login is not valid anymore, the user is authenticated again by the identity provider and the tokens just issued are stored. No login page is shown when the user is still logged in to the identity provider.
 
 However, when the JWT servers are redundant, and access tokens are retrieved on multiple JWT servers while the database replication is delayed or stopped, a refresh token that has already been used is used again. Keycloak then revokes all the tokens of that login, and the token stored in the JWT server stops working. To recover, re-generate the token.
 

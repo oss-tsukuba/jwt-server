@@ -8,6 +8,7 @@ import com.nimbusds.jwt.SignedJWT;
 
 import org.oss_tsukuba.dao.TokenTimeRepository;
 import org.oss_tsukuba.oauth2.Oauth2ResultConverter;
+import org.oss_tsukuba.service.TokenService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -42,6 +43,9 @@ public class SecurityConfig  {
 
     @Autowired
     private TokenTimeRepository tokenTimeRepository;
+
+    @Autowired
+    private TokenService tokenService;
 
     
     
@@ -83,6 +87,8 @@ public class SecurityConfig  {
         // After the authentication requested for generating a token, go on to
         // the generation.  See PassphraseController.
         return (request, response, authentication) -> {
+            tokenService.rememberStoredToken(authentication);
+
             HttpSession session = request.getSession(false);
 
             if (session != null

@@ -112,15 +112,24 @@ public class PassphraseController {
     }
 
     /*
-     * Generating a token takes two steps.  The tokens kept in the session
-     * since the login cannot be used; the refresh token may have been used
-     * already by a retrieval of an access token, and using it again makes the
-     * identity provider revoke the tokens when refresh token rotation is
-     * enabled.  Thus authenticate again, and store the tokens just issued.
+     * The tokens kept in the session since the login are refreshed and stored
+     * when the refresh token is still unused and valid.  Otherwise, that is,
+     * when an access token has been retrieved with the stored token since
+     * then (using the refresh token again makes the identity provider revoke
+     * the tokens when refresh token rotation is enabled), or when the login
+     * is not valid anymore, authenticate again, and store the tokens just
+     * issued by GET /passphrase.
      */
     @PostMapping(path = "/passphrase")
-    public String requestPassphrase(Principal principal, HttpSession session) {
-        getUserName(principal);
+    public String requestPassphrase(Principal principal, Model model, HttpServletRequest request,
+            HttpSession session) {
+        String user = getUserName(principal);
+
+        model.addAttribute("error", 0);
+
+        if (tokenService.getToken(principal, model, false)) {
+            return showPassphrase(user, model, request);
+        }
 
         session.setAttribute(GENERATE_REQUESTED_AT, Instant.now());
 
@@ -148,8 +157,12 @@ public class PassphraseController {
         }
 
         model.addAttribute("error", 0);
-        tokenService.getToken(principal, model);
+        tokenService.getToken(principal, model, true);
 
+        return showPassphrase(user, model, request);
+    }
+
+    private String showPassphrase(String user, Model model, HttpServletRequest request) {
         String uri = ServletUriComponentsBuilder.fromCurrentRequestUri().toUriString();
         uri = uri.replace("passphrase", "");
         model.addAttribute("uri", "-s " + uri);

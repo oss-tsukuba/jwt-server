@@ -74,11 +74,15 @@
 
       </span>
 
+       <div th:if="${error == 1}" class="h3">
+      Possibly Keycloak is down
+       </div>
        <div th:if="${error == 2}" class="h3">
       Unexpected Error Occurred
       <br>
       Possibly Keycloak setup problem
-      <br>
+       </div>
+       <div th:if="${error == 1 || error == 2}" class="h3">
       Please contact your administrator
        </div>
         <br>

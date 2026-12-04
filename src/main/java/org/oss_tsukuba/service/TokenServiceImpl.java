@@ -15,6 +15,7 @@ import org.json.simple.parser.ParseException;
 import org.oss_tsukuba.dao.Error;
 import org.oss_tsukuba.dao.ErrorRepository;
 import org.oss_tsukuba.dao.Token;
+import org.oss_tsukuba.dao.TokenKey;
 import org.oss_tsukuba.dao.TokenRepository;
 import org.oss_tsukuba.dao.TokenTime;
 import org.oss_tsukuba.dao.TokenTimeRepository;
@@ -34,10 +35,13 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.oauth2.client.registration.ClientRegistration;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
+import org.springframework.security.oauth2.core.OAuth2RefreshToken;
 import org.springframework.stereotype.Service;
 import org.springframework.ui.Model;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
+import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestTemplate;
 
 @Service
@@ -96,8 +100,52 @@ public class TokenServiceImpl implements TokenService {
         return date;
     }
 
+    /*
+     * The refresh token of a principal is used by nobody but the retrieval of
+     * an access token with the stored token (/jwt), which replaces the stored
+     * refresh token.  Thus the refresh token of the principal is still unused
+     * as long as the stored (encrypted) refresh token is the same as when the
+     * principal was authenticated or its tokens were stored.
+     */
+    private String getStoredToken(String user) {
+        return tokenRepository.findById(new TokenKey(user, clientId))
+                .map(token -> token.getRefreshToken()).orElse("");
+    }
+
+    private JSONObject refresh(String refreshToken) throws RestClientException, ParseException {
+        ClientRegistration registration =
+                clientRegistrationRepository.findByRegistrationId("oidc");
+
+        String url = registration.getProviderDetails().getTokenUri();
+
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_FORM_URLENCODED);
+        MultiValueMap<String, String> params = new LinkedMultiValueMap<String, String>();
+        params.add("grant_type", "refresh_token");
+        params.add("client_id", clientId);
+        params.add("refresh_token", refreshToken);
+        params.add("client_secret", secret);
+        HttpEntity<MultiValueMap<String, String>> request = new HttpEntity<MultiValueMap<String, String>>(params,
+                headers);
+
+        ResponseEntity<String> result = new RestTemplate().postForEntity(url, request, String.class);
+
+        LogUtils.trace(result.getBody());
+
+        return (JSONObject) new JSONParser().parse(result.getBody());
+    }
+
     @Override
-    public void getToken(Principal principal, Model model) {
+    public void rememberStoredToken(Principal principal) {
+        String user = OidcUtil.getUserName(principal, userClaim);
+
+        if (user != null && principal instanceof EnhancedOAuth2AuthenticationToken) {
+            ((EnhancedOAuth2AuthenticationToken) principal).setStoredToken(getStoredToken(user));
+        }
+    }
+
+    @Override
+    public boolean getToken(Principal principal, Model model, boolean authenticated) {
         if (principal instanceof EnhancedOAuth2AuthenticationToken) {
             EnhancedOAuth2AuthenticationToken oauth2token = (EnhancedOAuth2AuthenticationToken) principal;
 
@@ -111,22 +159,15 @@ public class TokenServiceImpl implements TokenService {
 
                 LogUtils.error(String.format("No refresh token was issued for user %s."
                         + " Check the scope and the client settings of the identity provider.", user));
-                return;
+                return true;
             }
 
-            // Store the tokens issued by the authorization code flow as they
-            // are.  The caller makes sure that they have just been issued.
-            // Do not refresh here; the refresh token kept in the session may
-            // have been used already, and using it again makes the identity
-            // provider revoke the tokens when refresh token rotation is
-            // enabled.
+            // Do not use a refresh token that may have been used already;
+            // using it again makes the identity provider revoke the tokens
+            // when refresh token rotation is enabled.
             String accessToken = oauth2token.getAccessToken().getTokenValue();
             String refreshToken = oauth2token.getRefreshToken().getTokenValue();
-
-            String expDate = getExpDate(accessToken);
-            if (expDate.isEmpty() && oauth2token.getAccessToken().getExpiresAt() != null) {
-                expDate = df.format(Date.from(oauth2token.getAccessToken().getExpiresAt()));
-            }
+            Instant expiresAt = oauth2token.getAccessToken().getExpiresAt();
 
             Damm dmm = new Damm();
 
@@ -136,12 +177,53 @@ public class TokenServiceImpl implements TokenService {
             // serialized with the token refresh of the same user
             userLock.lock(user);
             try {
+                if (!authenticated) {
+                    if (!getStoredToken(user).equals(oauth2token.getStoredToken())) {
+                        // The refresh token may have been used.
+                        return false;
+                    }
+
+                    // The refresh token is unused.  Refresh the tokens to make
+                    // sure that the login is still valid.
+                    Instant requestedAt = Instant.now();
+                    JSONObject js;
+
+                    try {
+                        js = refresh(refreshToken);
+                    } catch (HttpClientErrorException.BadRequest e) {
+                        // The login is not valid anymore.
+                        LogUtils.info(String.format("User:%s needs to authenticate again (%s)", user, e.getMessage()));
+                        return false;
+                    } catch (RestClientException e) {
+                        LogUtils.error(e.toString(), e);
+
+                        model.addAttribute("error", 1);
+                        errorRepository.save(new Error(user, "", "jwt-server", SERVER_DOWN));
+                        return true;
+                    }
+
+                    accessToken = (String) js.get("access_token");
+                    expiresAt = null;
+
+                    if (js.get("expires_in") instanceof Number) {
+                        expiresAt = requestedAt.plusSeconds(((Number) js.get("expires_in")).longValue());
+                    }
+
+                    if (js.get("refresh_token") != null) {
+                        refreshToken = (String) js.get("refresh_token");
+                        oauth2token.setRefreshToken(new OAuth2RefreshToken(refreshToken, requestedAt));
+                    }
+                }
+
                 byte[] iv = CryptUtil.generateIV();
                 byte[] enc1 = CryptUtil.encrypt(accessToken.getBytes(), key, iv);
                 byte[] enc2 = CryptUtil.encrypt(refreshToken.getBytes(), key, iv);
+                String storedToken = Base64.getEncoder().encodeToString(enc2);
 
                 tokenRepository.save(new Token(user, clientId, Base64.getEncoder().encodeToString(enc1),
-                        Base64.getEncoder().encodeToString(enc2), Base64.getEncoder().encodeToString(iv)));
+                        storedToken, Base64.getEncoder().encodeToString(iv)));
+
+                oauth2token.setStoredToken(storedToken);
 
                 LogUtils.info(String.format("User:%s changed passphrase from Web Browser", user));
 
@@ -153,9 +235,14 @@ public class TokenServiceImpl implements TokenService {
 
                 model.addAttribute("error", 2);
                 errorRepository.save(new Error(user, "", "jwt-server", UNEXPECTED_ERROR));
-                return;
+                return true;
             } finally {
                 userLock.unlock(user);
+            }
+
+            String expDate = getExpDate(accessToken);
+            if (expDate.isEmpty() && expiresAt != null) {
+                expDate = df.format(Date.from(expiresAt));
             }
 
             model.addAttribute("passphrase", passphrase);
@@ -163,6 +250,8 @@ public class TokenServiceImpl implements TokenService {
             model.addAttribute("token", accessToken);
             model.addAttribute("exp", expDate);
         }
+
+        return true;
     }
 
     @Override
