@@ -13,6 +13,7 @@ import org.json.simple.parser.ParseException;
 import org.oss_tsukuba.dao.Error;
 import org.oss_tsukuba.dao.ErrorRepository;
 import org.oss_tsukuba.dao.Token;
+import org.oss_tsukuba.dao.TokenKey;
 import org.oss_tsukuba.dao.TokenRepository;
 import org.oss_tsukuba.dao.TokenTime;
 import org.oss_tsukuba.dao.TokenTimeRepository;
@@ -75,6 +76,13 @@ public class TokenServiceImpl implements TokenService {
     @Value("${user-claim:}")
     private String userClaim;
 
+    /*
+     * whether refresh token rotation is enabled on the identity provider,
+     * which cannot be known by the JWT server
+     */
+    @Value("${jwt-server.refresh-token-rotation:false}")
+    private boolean refreshTokenRotation;
+
     private static String EXP_CLAIM = "exp";
 
     private String getExpDate(String token) {
@@ -115,6 +123,27 @@ public class TokenServiceImpl implements TokenService {
         return "";
     }
 
+    /*
+     * After the tokens of a principal are stored, its refresh token is used
+     * by nobody but the retrieval of an access token with the stored token
+     * (/jwt), which replaces the stored refresh token.  Thus the refresh
+     * token of the principal has been used, if the stored (encrypted)
+     * refresh token is not the same as when the tokens of the principal
+     * were stored.
+     *
+     * This is not checked until the tokens of the principal are stored.
+     * The refresh token issued at the login is not related to the stored
+     * one, which comes from a previous login.
+     *
+     * This is checked only when jwt-server.refresh-token-rotation is true.
+     * Without refresh token rotation, the used refresh token is still
+     * valid, and the user should not be authenticated again.
+     */
+    private String getStoredToken(String user) {
+        return tokenRepository.findById(new TokenKey(user, clientId))
+                .map(token -> token.getRefreshToken()).orElse("");
+    }
+
     @Override
     public void getToken(Principal principal, Model model, boolean refresh) {
         String jwt = null;
@@ -138,6 +167,15 @@ public class TokenServiceImpl implements TokenService {
             // Serialize the refresh and save with /jwt and /chpass for this user.
             userLock.lock(user);
             try {
+                if (refresh && refreshTokenRotation && oauth2token.getStoredToken() != null
+                        && !getStoredToken(user).equals(oauth2token.getStoredToken())) {
+                    // The refresh token has been used.  Do not present it
+                    // to the identity provider, which would take it as a
+                    // reuse and revoke the tokens.  Authenticate again as in
+                    // the case that the identity provider rejects it.
+                    throw new OAuth2AuthorizationException(new OAuth2Error(OAuth2ErrorCodes.INVALID_GRANT));
+                }
+
                 String rToken = oauth2token.getRefreshToken().getTokenValue();
 
                 ClientRegistration registration =
@@ -212,6 +250,8 @@ public class TokenServiceImpl implements TokenService {
                         String enc2 = CryptUtil.encrypt(refreshToken.getBytes(), key);
 
                         tokenRepository.save(new Token(user, clientId, enc1, enc2, CryptUtil.NO_IV));
+
+                        oauth2token.setStoredToken(enc2);
 
                         LogUtils.info(String.format("User:%s changed passphrase from Web Browser", user));
 

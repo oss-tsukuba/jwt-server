@@ -53,6 +53,8 @@ With refresh token rotation enabled ("Revoke Refresh Token" in Keycloak), the JW
 
 Generating a passphrase in the browser first tries the refresh token in the browser session. If the identity provider rejects it with `invalid_grant`, for example because `jwt-agent` or `jwt-logon` has already used it, the JWT server starts the authorization flow and stores the newly issued tokens after successful authentication.
 
+This works, but the identity provider treats the used refresh token as reuse.  Keycloak records a `REFRESH_TOKEN_ERROR` event and revokes the tokens of that login each time.  To avoid it, specify `jwt-server.refresh-token-rotation=true` when refresh token rotation is enabled.  Then, if the JWT server knows that the refresh token in the browser session has already been used, because the stored token has been changed since the browser session stored it, it starts the authorization flow without sending the refresh token.  Do not specify it when refresh token rotation is not enabled; the user would be authenticated again without need each time a token is re-generated after `jwt-agent` or `jwt-logon` retrieved an access token.
+
 In a redundant setup, multiple JWT servers can still send the same refresh token while database replication is delayed or stopped. Keycloak may invalidate the tokens from that login if it detects reuse. Re-generate the passphrase to obtain new tokens.
 
 For this reason, it is recommended not to enable refresh token rotation in a redundant setup. Without rotation, a refresh token that has already been used remains valid until it expires, so a JWT server whose database is behind can still retrieve access tokens. If the replication stops for longer than the lifetime of the refresh token, retrievals on that server fail until the replication resumes and the stored token is updated.
@@ -108,6 +110,7 @@ replicated-jwt-servers=
 jwt-server.idp-connect-timeout=10
 jwt-server.idp-read-timeout=30
 jwt-server.login-timeout=600
+jwt-server.refresh-token-rotation=false
 ```
 
  - contact-info: Contact information of the administrator displayed in the error page.  It is displayed as HTML.
@@ -117,6 +120,8 @@ jwt-server.login-timeout=600
  - jwt-server.idp-connect-timeout, jwt-server.idp-read-timeout: Timeouts in seconds to connect to the token endpoint of the identity provider, and to wait for its response.  The defaults are 10 and 30.  When the identity provider does not respond, the request fails after the timeout, and the stored tokens are not modified.  With refresh token rotation, if the read timeout is too short, the rotated refresh token may be lost, and the token needs to be re-generated.
 
  - jwt-server.login-timeout: Timeout in seconds of a session until the user logs in.  The default is 600.  A session is created even by an unauthenticated access, so it expires early until the user logs in.  The login fails if it takes longer than this at the identity provider.  After the login, the timeout follows the setting of the web application server.
+
+ - jwt-server.refresh-token-rotation: Specify `true` when refresh token rotation is enabled on the identity provider ("Revoke Refresh Token" in Keycloak).  The default is `false`.  See "Refresh token rotation" above.
 
 ### Initial passphrase (for development and testing only)
 
