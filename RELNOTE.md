@@ -17,6 +17,16 @@ Release note for JWT server 1.3.1
   more, which occupied a request thread up to 4 seconds.  An error is
   recorded only for a user who has a passphrase, and up to 30 errors
   per minute for each client address (each /64 prefix in IPv6)
+* set timeouts to access the token endpoint of the identity provider.
+  Without them, the request threads were occupied when the identity
+  provider did not respond.  The timeouts can be changed by
+  `jwt-server.idp-connect-timeout` and `jwt-server.idp-read-timeout`
+  in seconds, and the defaults are 10 and 30
+
+### Documentation
+* describe how to limit the requests by the web server in README.md
+  and doc/ja/installation.md.  It is recommended, since the JWT server
+  does not limit the requests to /jwt and /chpass
 
 ### Upgrade notes
 * no change is required for the database schema and the passphrases

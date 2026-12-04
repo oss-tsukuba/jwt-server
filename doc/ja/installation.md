@@ -300,6 +300,10 @@ OIDC対応前の設定から移行する場合は、`spring.security.oauth2.clie
 
     データベースのスキーマの生成方法を設定する。`none` のまま変更しないこと。`update` を設定すると、トークンを格納するカラムの型が変更され、トークンを保存できなくなる。
 
+  - jwt-server.idp-connect-timeout, jwt-server.idp-read-timeout（省略可）
+
+    アイデンティティプロバイダーのトークンエンドポイントへの接続、および応答待ちのタイムアウトを秒で設定する。省略時はそれぞれ 10 秒、30 秒である。アイデンティティプロバイダーが応答しない場合、この時間が経過するとエラーとなり、保存されているトークンは変更されない。リフレッシュトークンのローテーションを利用している場合、応答待ちのタイムアウトを短くしすぎると、更新後のリフレッシュトークンを受け取れずパスフレーズの再発行が必要になることがある。
+
 ### JWT Serverのビルド
 
 ```
@@ -334,6 +338,62 @@ SELinuxの設定を変更し、tomcatへのネットワーク接続を許可す�
 
 ```
 # setsebool -P httpd_can_network_connect 1
+```
+
+### リクエスト数の制限（推奨）
+
+`/jwt` および `/chpass` は jwt-logon、jwt-agent から認証なしでアクセスされる。JWT Server は、パスフレーズを持つユーザのエラーをクライアントのアドレス毎に1分あたり30件まで記録するが、リクエストそのものは制限しない。大量のリクエストによりサービスが利用できなくなること、およびエラーの記録によりデータベースが肥大することを防ぐため、apache httpd でリクエスト数を制限する。
+
+ここでは mod_qos を利用する例を示す。mod_qos は EPEL からインストールする。
+
+```
+# dnf -y install epel-release
+# dnf -y install mod_qos
+```
+
+```
+# vi /etc/httpd/conf.d/qos.conf
+```
+
+（新規作成）
+
+```
+# 制限を超えたときのステータスコード
+QS_ErrorResponseCode 429
+
+# クライアントのアドレス毎の同時接続数
+QS_SrvMaxConnPerIP 50
+
+# クライアントのアドレス毎の /jwt、/chpass へのリクエスト数（60秒あたり600回）
+SetEnvIf Request_URI "^/(jwt|chpass|init_jwt)$" JwtApi=1
+QS_ClientEventLimitCount 600 60 JwtApi
+
+# /jwt、/chpass を同時に処理する数（全クライアントの合計）
+QS_LocRequestLimitMatch "^/(jwt|chpass|init_jwt)$" 100
+```
+
+  - QS_SrvMaxConnPerIP
+
+    一つのアドレスからの同時接続数の上限。超えた接続は切断される。
+
+  - QS_ClientEventLimitCount
+
+    一つのアドレスからの `/jwt`、`/chpass` へのリクエスト数の上限。超えると、指定した秒数が経過するまで、そのアドレスからのリクエストは Web 画面も含めてすべて拒否される。他のアドレスには影響しない。
+
+  - QS_LocRequestLimitMatch
+
+    `/jwt`、`/chpass` を同時に処理する数の上限。tomcat のスレッドやデータベースの接続が `/jwt`、`/chpass` で占有されることを防ぐ。
+
+上記の値は例である。次の点を考慮して決めること。
+
+  - ログインノードや NAT のように多数のユーザが同じアドレスを共有する場合、そのユーザ全員のリクエストが一つのアドレスとして数えられる。jwt-agent はトークンの有効期限が切れる前に定期的にアクセスする。
+  - 制限を超えたリクエストに対し jwt-logon、jwt-agent はエラーとなる。冗長構成の場合は次の JWT Server を試みる。制限は JWT Server 毎に独立である。
+  - apache httpd の前段にロードバランサやリバースプロキシがある場合、クライアントのアドレスはそれらのアドレスとなる。その場合は前段の装置で制限する。
+
+エラーの記録（`errors` テーブル）は自動では削除されない。必要に応じて古い記録を削除する。冗長構成の場合 `errors` テーブルはレプリケーションされないため、それぞれのサーバで実行する。
+
+```
+MariaDB [jwtserverdb]> DELETE FROM errors WHERE date < NOW() - INTERVAL 90 DAY;
 ```
 
 ### apache httpd の自動起動設定および起動

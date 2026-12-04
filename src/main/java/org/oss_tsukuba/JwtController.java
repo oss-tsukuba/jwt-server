@@ -41,11 +41,13 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestTemplate;
 
 @RestController
 public class JwtController {
 
+    @Autowired
     private RestTemplate restTemplate;
 
     @Autowired
@@ -81,7 +83,6 @@ public class JwtController {
     private ErrorLimiter errorLimiter = new ErrorLimiter(30, 60 * 1000, 10000);
 
     public JwtController() {
-        this.restTemplate = new RestTemplate();
         this.initPassphrase = false;
     }
 
@@ -312,7 +313,15 @@ public class JwtController {
             String refreshToken = new String(byteRefresh);
 
             // get JWT
-            String jwt = getJwt(refreshToken);
+            String jwt;
+            try {
+                jwt = getJwt(refreshToken);
+            } catch (ResourceAccessException e) {
+                // cannot connect to the identity provider, or timed out.
+                // the stored tokens are not modified
+                LogUtils.error(e.toString());
+                return error(user, ipAddr, hostname, SERVER_DOWN);
+            }
 
             if (jwt != null) {
                 try {

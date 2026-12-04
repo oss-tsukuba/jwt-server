@@ -116,6 +116,15 @@ If you specify this, you can get a passphrase for `${USER}` to retrieve an acces
 curl -X POST -d "user=${USER}" -d "password=${PASSWORD}" -d "passphrase=${PASSPHRASE}" https://${HOST}/jwt-server/init_jwt
 ```
 
+The following settings are optional.
+
+```
+jwt-server.idp-connect-timeout=10
+jwt-server.idp-read-timeout=30
+```
+
+ - jwt-server.idp-connect-timeout, jwt-server.idp-read-timeout: Timeouts in seconds to connect to the token endpoint of the identity provider, and to wait for its response.  The defaults are 10 and 30.  When the identity provider does not respond, the request fails after the timeout, and the stored tokens are not modified.  With refresh token rotation, if the read timeout is too short, the rotated refresh token may be lost, and the passphrase needs to be reissued.
+
 ## Build
 
 Build `target/jwt-server.war` with the following command.
@@ -127,3 +136,24 @@ mvn package
 # Deploy the JWT server
 
 Deploy `jwt-server.war` on the web application server such as Tomcat (10 or later).
+
+## Limit the requests
+
+`/jwt` and `/chpass` are accessed by jwt-logon and jwt-agent without authentication.  The JWT server records the errors of a user who has a passphrase up to 30 times per minute for each client address, but does not limit the requests themselves.  To prevent a flood of requests from making the service unavailable, and from filling the database with the errors, limit the requests by the web server or the load balancer in front of the JWT server.
+
+The following is an example for Apache HTTP Server with mod_qos.
+
+```
+QS_ErrorResponseCode 429
+# concurrent connections of a client address
+QS_SrvMaxConnPerIP 50
+# requests to /jwt and /chpass of a client address (600 requests in 60 seconds)
+SetEnvIf Request_URI "^/(jwt|chpass|init_jwt)$" JwtApi=1
+QS_ClientEventLimitCount 600 60 JwtApi
+# concurrent requests to /jwt and /chpass of all clients
+QS_LocRequestLimitMatch "^/(jwt|chpass|init_jwt)$" 100
+```
+
+Note that many users may share a client address such as a login node or a NAT gateway, and that jwt-agent accesses the JWT server periodically.  When a client address exceeds the limit of `QS_ClientEventLimitCount`, all the requests from the address are rejected until the period expires.  If a load balancer or a reverse proxy is in front of the web server, limit the requests there, since the client address is the address of the proxy.
+
+The errors in the `errors` table are not deleted automatically.  Delete the old records if necessary.  See doc/ja/installation.md for details.

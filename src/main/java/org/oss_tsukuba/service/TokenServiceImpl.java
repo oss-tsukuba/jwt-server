@@ -45,6 +45,7 @@ import org.springframework.web.client.RestTemplate;
 @Service
 public class TokenServiceImpl implements TokenService {
 
+    @Autowired
     private RestTemplate restTemplate;
 
     @Autowired
@@ -71,10 +72,6 @@ public class TokenServiceImpl implements TokenService {
     private static String EXP_CLAIM = "exp";
 
     static private SimpleDateFormat df = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss");
-
-    public TokenServiceImpl() {
-        this.restTemplate = new RestTemplate();
-    }
 
     private String getExpDate(String token) {
         String[] jwts = token.split("\\.");
@@ -258,7 +255,7 @@ public class TokenServiceImpl implements TokenService {
         HttpEntity<MultiValueMap<String, String>> request = new HttpEntity<MultiValueMap<String, String>>(params,
                 headers);
 
-        ResponseEntity<String> result = new RestTemplate().postForEntity(url, request, String.class);
+        ResponseEntity<String> result = restTemplate.postForEntity(url, request, String.class);
 
         HttpStatusCode responseHttpStatus = result.getStatusCode();
 
