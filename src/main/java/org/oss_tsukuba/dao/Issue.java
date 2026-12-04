@@ -66,7 +66,7 @@ public class Issue {
         case PASSPHRASE:
             return "passphrase";
         case CHANGE_PASSPHRASE:
-            return "change paaphrase";
+            return "change passphrase";
         case TOKEN:
             return "access token";
         }

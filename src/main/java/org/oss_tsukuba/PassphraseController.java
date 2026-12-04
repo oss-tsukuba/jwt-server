@@ -189,8 +189,8 @@ public class PassphraseController {
         model.addAttribute("error", 0);
         tokenService.getToken(principal, model, refresh);
 
-        String uri = ServletUriComponentsBuilder.fromRequestUri(request).toUriString();
-        uri = uri.replace("passphrase", "");
+        // the URL of the JWT server, which ends with "/"
+        String uri = ServletUriComponentsBuilder.fromContextPath(request).path("/").toUriString();
         model.addAttribute("uri", "-s " + uri);
 
         String ipAddr = request.getRemoteAddr();
@@ -227,11 +227,23 @@ public class PassphraseController {
         return "passphrase";
     }
 
+    /* the page numbers displayed in the pagination bar */
+    private static final int PAGE_RANGE = 5;
+
+    private void addPageRange(Model model, Page<?> page) {
+        int last = Math.max(page.getTotalPages() - 1, 0);
+
+        model.addAttribute("pageFrom", Math.max(page.getNumber() - PAGE_RANGE, 0));
+        model.addAttribute("pageTo", Math.max(Math.min(page.getNumber() + PAGE_RANGE, last), 0));
+        model.addAttribute("pageLast", last);
+    }
+
     @GetMapping(path = "/errors")
     public String getErrros(Principal principal, Model model, Pageable pageable) {
         String user = getUserName(principal);
         Page<Error> errors = errorRepository.findByUserOrderByIdDesc(pageable, user);
         model.addAttribute("page", errors);
+        addPageRange(model, errors);
         model.addAttribute("errors", errors.getContent());
         model.addAttribute("url", "errors");
         model.addAttribute("offset", OffsetDateTime.now().getOffset());
@@ -244,6 +256,7 @@ public class PassphraseController {
         String user = getUserName(principal);
         Page<Issue> issues = issueRepository.findByUserOrderByDateDesc(pageable, user);
         model.addAttribute("page", issues);
+        addPageRange(model, issues);
         model.addAttribute("issues", issues.getContent());
         model.addAttribute("url", "issues");
         model.addAttribute("offset", OffsetDateTime.now().getOffset());
