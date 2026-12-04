@@ -204,12 +204,10 @@ public class TokenServiceImpl implements TokenService {
                     model.addAttribute("exp", expDate);
 
                     try {
-                        byte[] iv = CryptUtil.generateIV();
-                        byte[] enc1 = CryptUtil.encrypt(accessToken.getBytes(), key, iv);
-                        byte[] enc2 = CryptUtil.encrypt(refreshToken.getBytes(), key, iv);
+                        String enc1 = CryptUtil.encrypt(accessToken.getBytes(), key);
+                        String enc2 = CryptUtil.encrypt(refreshToken.getBytes(), key);
 
-                        tokenRepository.save(new Token(user, clientId, Base64.getEncoder().encodeToString(enc1),
-                                Base64.getEncoder().encodeToString(enc2), Base64.getEncoder().encodeToString(iv)));
+                        tokenRepository.save(new Token(user, clientId, enc1, enc2, CryptUtil.NO_IV));
 
                         LogUtils.info(String.format("User:%s changed passphrase from Web Browser", user));
 
@@ -288,12 +286,10 @@ public class TokenServiceImpl implements TokenService {
             String passphrase = key + dmm.damm32Encode(key.toCharArray());
 
             try {
-                byte[] iv = CryptUtil.generateIV();
-                byte[] enc1 = CryptUtil.encrypt(accessToken.getBytes(), key, iv);
-                byte[] enc2 = CryptUtil.encrypt(refreshToken.getBytes(), key, iv);
+                String enc1 = CryptUtil.encrypt(accessToken.getBytes(), key);
+                String enc2 = CryptUtil.encrypt(refreshToken.getBytes(), key);
 
-                tokenRepository.save(new Token(user, clientId, Base64.getEncoder().encodeToString(enc1),
-                        Base64.getEncoder().encodeToString(enc2), Base64.getEncoder().encodeToString(iv)));
+                tokenRepository.save(new Token(user, clientId, enc1, enc2, CryptUtil.NO_IV));
             } catch (Exception e) {
                 LogUtils.error(e.toString(), e);
             }

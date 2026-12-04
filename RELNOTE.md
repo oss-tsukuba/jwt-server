@@ -1,3 +1,37 @@
+Release note for JWT server 1.3.1
+=================================
+
+[2026.12.4]
+
+### Security fixes
+* generate an initialization vector (IV) for each encryption of the
+  stored tokens.  The access token and the refresh token of a user
+  were encrypted with the same key and the same IV, which allows
+  someone who can read the database and knows the access token to
+  recover the refresh token without the passphrase
+* fix a race condition in the key derivation.  Concurrent requests
+  could fail to decrypt the stored tokens, or could encrypt them with
+  an unintended key, which makes the passphrase unusable
+* prevent unauthenticated requests to /jwt and /chpass from exhausting
+  the resources of the server.  A failed request does not sleep any
+  more, which occupied a request thread up to 4 seconds.  An error is
+  recorded only for a user who has a passphrase, and up to 30 errors
+  per minute for each client address (each /64 prefix in IPv6)
+
+### Upgrade notes
+* no change is required for the database schema and the passphrases
+  issued by 1.3.0 or earlier.  The stored tokens of a user are
+  converted to the new format when the user obtains an access token
+  or changes the passphrase
+* JWT server 1.3.0 or earlier cannot decrypt the tokens in the new
+  format, and it results in an authentication error.  For redundant
+  JWT servers, upgrade all the servers at the same time.  When
+  downgrading, reissue the passphrases
+* the tokens not yet converted, and the tokens in the backups of the
+  database remain in the old format.  If the database or its backup
+  may have been disclosed, reissue the passphrases, and revoke the
+  refresh tokens at the identity provider
+
 Release note for JWT server 1.3.0
 =================================
 

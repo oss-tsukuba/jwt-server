@@ -2,11 +2,9 @@ package org.oss_tsukuba;
 
 import static org.oss_tsukuba.dao.Error.*;
 
-import java.util.Base64;
-import java.util.Date;
-import java.util.Map;
 import java.util.Optional;
-import java.util.concurrent.ConcurrentHashMap;
+
+import javax.crypto.AEADBadTagException;
 
 import jakarta.servlet.http.HttpServletRequest;
 
@@ -23,6 +21,7 @@ import org.oss_tsukuba.dao.TokenRepository;
 import org.oss_tsukuba.service.TokenService;
 import org.oss_tsukuba.utils.CryptUtil;
 import org.oss_tsukuba.utils.Damm;
+import org.oss_tsukuba.utils.ErrorLimiter;
 import org.oss_tsukuba.utils.IssueUtil;
 import org.oss_tsukuba.utils.LogUtils;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -48,11 +47,6 @@ import org.springframework.web.client.RestTemplate;
 public class JwtController {
 
     private RestTemplate restTemplate;
-
-    class ErrorInfo {
-        long time;
-        int count;
-    }
 
     @Autowired
     TokenRepository tokenRepository;
@@ -80,43 +74,51 @@ public class JwtController {
 
     private boolean initPassphrase;
 
-    private Map<String, ErrorInfo> errorMap;
-
-    private long expireTime = 1000 * 60 * 60; // 1時間
+    /*
+     * the errors of an address are recorded up to 30 times per minute.
+     * the addresses are kept up to 10000.
+     */
+    private ErrorLimiter errorLimiter = new ErrorLimiter(30, 60 * 1000, 10000);
 
     public JwtController() {
-        errorMap = new ConcurrentHashMap<String, ErrorInfo>();
         this.restTemplate = new RestTemplate();
         this.initPassphrase = false;
     }
 
-    private int getIntervalTime(int count) {
-        return count < 4? count: 4;
-    }
+    /*
+     * Records an error, and returns null as the response.
+     *
+     * This is called for unauthenticated requests.  To prevent them from
+     * exhausting the resources of the server,
+     * - do not sleep.  It occupies a request thread.  The passphrase has
+     *   155 bits of entropy, and a delay is not required against guessing.
+     * - do not record an error of a user who does not have a passphrase.
+     *   Anyone can specify any user name.
+     * - limit the number of errors recorded for each client address.
+     */
+    private String error(String user, String ipAddr, String hostname, int type) {
+        try {
+            if (errorLimiter.allow(ipAddr) &&
+                    tokenRepository.existsById(new TokenKey(user, clientId))) {
+                Error error = new Error(user, ipAddr, hostname, type);
+                errorRepository.save(error);
 
-    private String error(String user) {
-
-        ErrorInfo ei = errorMap.get(user);
-        long now = new Date().getTime();
-
-        if (ei == null || now - ei.time > expireTime) {
-            ei = new ErrorInfo();
-            errorMap.put(user, ei);
-        }
-
-        ei.time = now;
-        ei.count++;
-
-        int interval = getIntervalTime(ei.count);
-
-        if (interval > 0) {
-            try {
-                Thread.sleep(interval * 1000);
-            } catch (InterruptedException e) {
+                LogUtils.info(String.format("User error occured(%s, %s, %s)", error.getUser(), error.getError(), error.getIpAddr()));
             }
+        } catch (Exception e) {
+            LogUtils.error(e.toString(), e);
         }
 
         return null;
+    }
+
+    /* a wrong passphrase is not worth a stack trace */
+    private void logDecryptError(Exception e) {
+        if (e instanceof AEADBadTagException) {
+            LogUtils.debug(e.toString());
+        } else {
+            LogUtils.error(e.toString(), e);
+        }
     }
 
     private String getJwt(String refreshToken) {
@@ -160,36 +162,21 @@ public class JwtController {
         if (!damm.isValidLength(code)) {
             // error
             LogUtils.debug("length error");
-            Error error = new Error(user, ipAddr, hostname, LENGTH_ERROR);
-            errorRepository.save(error);
-
-            LogUtils.info(String.format("User error occured(%s, %s, %s)", error.getUser(), error.getError(), error.getIpAddr()));
-
-            return error(user);
+            return error(user, ipAddr, hostname, LENGTH_ERROR);
         }
 
         // 文字の検査
         if (!damm.isValidChar(code)) {
             // error
             LogUtils.debug("character error");
-            Error error = new Error(user, ipAddr, hostname, CHARACTER_ERROR);
-            errorRepository.save(error);
-
-            LogUtils.info(String.format("User error occured(%s, %s, %s)", error.getUser(), error.getError(), error.getIpAddr()));
-
-            return error(user);
+            return error(user, ipAddr, hostname, CHARACTER_ERROR);
         }
 
         // check digit の検査
         if (!damm.damm32Check(code)) {
             // error
             LogUtils.debug("check digit error");
-            Error error = new Error(user, ipAddr, hostname, CHECK_DIGIT_ERROR);
-            errorRepository.save(error);
-
-            LogUtils.info(String.format("User error occured(%s, %s, %s)", error.getUser(), error.getError(), error.getIpAddr()));
-
-            return error(user);
+            return error(user, ipAddr, hostname, CHECK_DIGIT_ERROR);
         }
 
         return "ok";
@@ -252,16 +239,17 @@ public class JwtController {
         try {
             String key = pass.substring(0, pass.length() - 1);
             Optional<Token> optional = tokenRepository.findById(new TokenKey(user, clientId));
+            if (optional.isEmpty()) {
+                // unknown user, or no passphrase is issued
+                return error(user, ipAddr, hostname, DECRYPT_ERROR);
+            }
             Token passphrase = optional.get();
-            byte[] iv = Base64.getDecoder().decode(passphrase.getIv());
 
             // refresh token
-            byte[] encRefresh = Base64.getDecoder().decode(passphrase.getRefreshToken());
-            byte[] byteRefresh = CryptUtil.decrypt(encRefresh, key, iv);
+            byte[] byteRefresh = CryptUtil.decrypt(passphrase.getRefreshToken(), key, passphrase.getIv());
 
             // access token
-            byte[] encAccess = Base64.getDecoder().decode(passphrase.getAccessToken());
-            byte[] byteAccess = CryptUtil.decrypt(encAccess, key, iv);
+            byte[] byteAccess = CryptUtil.decrypt(passphrase.getAccessToken(), key, passphrase.getIv());
 
 
             Damm dmm = new Damm();
@@ -269,27 +257,15 @@ public class JwtController {
             String newKey = dmm.getPassphrase();
             newPassphrase = newKey + dmm.damm32Encode(newKey.toCharArray());
 
-            byte[] enc1 = CryptUtil.encrypt(byteAccess, newKey, iv);
-            byte[] enc2 = CryptUtil.encrypt(byteRefresh, newKey, iv);
+            String enc1 = CryptUtil.encrypt(byteAccess, newKey);
+            String enc2 = CryptUtil.encrypt(byteRefresh, newKey);
 
-            tokenRepository.save(new Token(user, clientId, Base64.getEncoder().encodeToString(enc1),
-                    Base64.getEncoder().encodeToString(enc2),
-                    Base64.getEncoder().encodeToString(iv)));
+            tokenRepository.save(new Token(user, clientId, enc1, enc2, CryptUtil.NO_IV));
 
             LogUtils.info(String.format("User:%s changed passphrase from %s", user, ipAddr));
         } catch (Exception e) {
-            LogUtils.error(e.toString(), e);
-            Error error = new Error(user, ipAddr, hostname, DECRYPT_ERROR);
-            errorRepository.save(error);
-
-            LogUtils.info(String.format("User error occured(%s, %s, %s)", error.getUser(), error.getError(), error.getIpAddr()));
-
-            return error(user);
-        }
-
-        // Auth Success
-        if (errorMap.containsKey(user)) {
-            errorMap.remove(user);
+            logDecryptError(e);
+            return error(user, ipAddr, hostname, DECRYPT_ERROR);
         }
 
         Issue issue = new Issue(user, ipAddr, hostname, Issue.CHANGE_PASSPHRASE);
@@ -323,12 +299,14 @@ public class JwtController {
         try {
             String key = pass.substring(0, pass.length() - 1);
             Optional<Token> optional = tokenRepository.findById(new TokenKey(user, clientId));
+            if (optional.isEmpty()) {
+                // unknown user, or no passphrase is issued
+                return error(user, ipAddr, hostname, DECRYPT_ERROR);
+            }
             Token passphrase = optional.get();
-            byte[] iv = Base64.getDecoder().decode(passphrase.getIv());
 
             // refresh token
-            byte[] encRefresh = Base64.getDecoder().decode(passphrase.getRefreshToken());
-            byte[] byteRefresh = CryptUtil.decrypt(encRefresh, key, iv);
+            byte[] byteRefresh = CryptUtil.decrypt(passphrase.getRefreshToken(), key, passphrase.getIv());
             String refreshToken = new String(byteRefresh);
 
             // get JWT
@@ -347,37 +325,23 @@ public class JwtController {
                 }
 
                 try {
-                    byte[] enc1 = CryptUtil.encrypt(accessToken.getBytes(), key, iv);
-                    byte[] enc2 = CryptUtil.encrypt(refreshToken.getBytes(), key, iv);
+                    String enc1 = CryptUtil.encrypt(accessToken.getBytes(), key);
+                    String enc2 = CryptUtil.encrypt(refreshToken.getBytes(), key);
 
-                    passphrase.setAccessToken(Base64.getEncoder().encodeToString(enc1));
-                    passphrase.setRefreshToken(Base64.getEncoder().encodeToString(enc2));
+                    passphrase.setAccessToken(enc1);
+                    passphrase.setRefreshToken(enc2);
+                    passphrase.setIv(CryptUtil.NO_IV);
 
                     tokenRepository.save(passphrase);
                 } catch (Exception e) {
                     LogUtils.error(e.toString(), e);
                 }
             } else {
-                Error error = new Error(user, ipAddr, hostname, EXPIRED_ERROR);
-                errorRepository.save(error);
-
-                LogUtils.info(String.format("User error occured(%s, %s, %s)", error.getUser(), error.getError(), error.getIpAddr()));
-
-                return error(user);
+                return error(user, ipAddr, hostname, EXPIRED_ERROR);
             }
         } catch (Exception e) {
-            LogUtils.error(e.toString(), e);
-            Error error = new Error(user, ipAddr, hostname, DECRYPT_ERROR);
-            errorRepository.save(error);
-
-            LogUtils.info(String.format("User error occured(%s, %s, %s)", error.getUser(), error.getError(), error.getIpAddr()));
-
-            return error(user);
-        }
-
-        // Auth Success
-        if (errorMap.containsKey(user)) {
-            errorMap.remove(user);
+            logDecryptError(e);
+            return error(user, ipAddr, hostname, DECRYPT_ERROR);
         }
 
         Issue issue = new Issue(user, ipAddr, hostname, Issue.TOKEN);
