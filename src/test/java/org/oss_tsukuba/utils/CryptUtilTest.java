@@ -23,13 +23,17 @@ class CryptUtilTest {
 
     private static final byte[] TOKEN = "eyJhbGciOiJSUzI1NiJ9.payload.signature".getBytes(StandardCharsets.UTF_8);
 
-    /* encrypts in the format of 1.3.0 or earlier */
-    private static String legacyEncrypt(byte[] plainText, String pass, byte[] iv) throws Exception {
+    private static byte[] aesGcm(byte[] plainText, String pass, byte[] iv) throws Exception {
         byte[] key = MessageDigest.getInstance("SHA-256").digest(pass.getBytes(StandardCharsets.UTF_8));
         Cipher cipher = Cipher.getInstance("AES_256/GCM/NoPadding");
         cipher.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(key, "AES"), new GCMParameterSpec(128, iv));
 
-        return Base64.getEncoder().encodeToString(cipher.doFinal(plainText));
+        return cipher.doFinal(plainText);
+    }
+
+    /* encrypts in the format of 1.3.0 or earlier */
+    private static String legacyEncrypt(byte[] plainText, String pass, byte[] iv) throws Exception {
+        return Base64.getEncoder().encodeToString(aesGcm(plainText, pass, iv));
     }
 
     @Test
@@ -38,6 +42,26 @@ class CryptUtilTest {
 
         assertTrue(encrypted.startsWith("v2:"));
         assertArrayEquals(TOKEN, CryptUtil.decrypt(encrypted, PASS, CryptUtil.NO_IV));
+    }
+
+    /*
+     * The stored tokens must stay readable.  The value is built here
+     * without CryptUtil: "v2:" + Base64(IV || ciphertext || tag), with the
+     * key SHA-256(passphrase).
+     */
+    @Test
+    void currentFormat() throws Exception {
+        byte[] iv = new byte[12];
+        for (int i = 0; i < iv.length; i++) {
+            iv[i] = (byte) (0xa0 + i);
+        }
+        byte[] cipherText = aesGcm(TOKEN, PASS, iv);
+        byte[] data = new byte[iv.length + cipherText.length];
+        System.arraycopy(iv, 0, data, 0, iv.length);
+        System.arraycopy(cipherText, 0, data, iv.length, cipherText.length);
+
+        assertArrayEquals(TOKEN,
+                CryptUtil.decrypt("v2:" + Base64.getEncoder().encodeToString(data), PASS, CryptUtil.NO_IV));
     }
 
     @Test

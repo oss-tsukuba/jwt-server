@@ -31,6 +31,20 @@ class DammTest {
         }
     }
 
+    /*
+     * The passphrases issued so far must stay valid, and jwt-agent checks
+     * them in the same way.  The check characters must not change.
+     */
+    @Test
+    void knownCheckCharacters() {
+        assertEquals('t', damm.damm32Encode("2345679abcdefghijkmnopqrstuvwxy".toCharArray()));
+        assertEquals('q', damm.damm32Encode("zyxwvutsrqponmkjihgfedcba976543".toCharArray()));
+        assertEquals('2', damm.damm32Encode("2222222222222222222222222222222".toCharArray()));
+
+        assertTrue(damm.damm32Check("2345679abcdefghijkmnopqrstuvwxyt".toCharArray()));
+        assertFalse(damm.damm32Check("2345679abcdefghijkmnopqrstuvwxy2".toCharArray()));
+    }
+
     @Test
     void passphrasesAreDifferent() {
         assertNotEquals(damm.getPassphrase(), damm.getPassphrase());
