@@ -1,7 +1,7 @@
 Release note for JWT server 1.3.1
 =================================
 
-[2026.12.4]
+[2026.12.7]
 
 ### Security fixes
 * generate an initialization vector (IV) for each encryption of the
@@ -33,6 +33,16 @@ Release note for JWT server 1.3.1
   since OIDC identity providers other than Keycloak are supported
 * use the default algorithm of SecureRandom to generate a passphrase
   instead of SHA1PRNG
+* add indexes on the `user` column of the `errors` and `issues`
+  tables, which are looked up by the user for each retrieval of an
+  access token and for the web pages
+* limit the page numbers displayed in the web pages of the
+  authentication errors and the dates of issue to those around the
+  current page
+* add automated tests, which are run by `mvn package`
+* remove an unused dependency
+  (spring-boot-starter-oauth2-resource-server), and set the version in
+  pom.xml to the version of the JWT server
 
 ### Bug fixes
 * fix the dates displayed in the web pages.  The date formatters were
@@ -63,6 +73,24 @@ Release note for JWT server 1.3.1
   the response of the identity provider does not include an access
   token.  It records "server down" instead of "invalid passphrase",
   when the identity provider returns a server error
+* display an error when the tokens cannot be stored in the generation
+  of a token.  The passphrase was displayed as successfully stored,
+  although it was not usable.  /jwt still returns the access token
+  when the refreshed tokens cannot be stored, but logs it and records
+  an error
+* do not record the date of issue of a passphrase when the generation
+  fails
+* display the time of the generation as the time the token was
+  generated in the menu, instead of the time of the login
+* display an error instead of the error page, when the response of
+  the identity provider does not include an access token in the
+  generation of a token
+* fix /index being denied
+* fix the web pages of the authentication errors and the dates of
+  issue displaying a link to a page 0 when there is no record
+* fix the URL in the displayed jwt-agent command being broken when
+  the URL of the JWT server includes "passphrase"
+* fix a typo in the kind of the dates of issue ("change passphrase")
 
 ### Documentation
 * describe the following settings in README.md and
@@ -85,6 +113,13 @@ Release note for JWT server 1.3.1
   used as an example
 * recommend not to enable refresh token rotation for redundant JWT
   servers
+* describe that the claim for the user name must identify the user
+  uniquely and must not be changeable by the user, since the stored
+  tokens and the histories are kept for each value of the claim
+* remove the web applications included in the distribution of Tomcat
+  before deploying.  If its `ROOT` directory remains, the default
+  page of Tomcat may be displayed instead of the JWT server, depending
+  on when the war file is placed
 * update the version of Tomcat in doc/ja/installation.md to 10.1.62
 
 ### Upgrade notes
@@ -92,9 +127,14 @@ Release note for JWT server 1.3.1
   `errors` and `issues` tables (see README.md for the procedure).
   The JWT server works without them
 * no other change is required for the database schema, and no change
-  for the passphrases issued by 1.3.0 or earlier.  The stored tokens of a user are
-  converted to the new format when the user obtains an access token
-  or changes the passphrase
+  for the passphrases issued by 1.3.0 or earlier.  The stored tokens
+  of a user are converted to the new format when the user obtains an
+  access token or changes the passphrase
+* `spring.main.allow-circular-references=true` is not required in
+  `application.properties` anymore.  It can be removed, and the JWT
+  server also works with it
+* `mvn package` runs the tests, and downloads the plugins for them at
+  the first build
 * JWT server 1.3.0 or earlier cannot decrypt the tokens in the new
   format, and it results in an authentication error.  For redundant
   JWT servers, upgrade all the servers at the same time.  When
