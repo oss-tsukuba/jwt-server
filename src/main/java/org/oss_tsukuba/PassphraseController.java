@@ -232,9 +232,10 @@ public class PassphraseController {
 
     private void addPageRange(Model model, Page<?> page) {
         int last = Math.max(page.getTotalPages() - 1, 0);
+        int current = Math.min(page.getNumber(), last);
 
-        model.addAttribute("pageFrom", Math.max(page.getNumber() - PAGE_RANGE, 0));
-        model.addAttribute("pageTo", Math.max(Math.min(page.getNumber() + PAGE_RANGE, last), 0));
+        model.addAttribute("pageFrom", Math.max(current - PAGE_RANGE, 0));
+        model.addAttribute("pageTo", current + Math.min(PAGE_RANGE, last - current));
         model.addAttribute("pageLast", last);
     }
 
