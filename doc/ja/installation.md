@@ -107,6 +107,15 @@ $ sudo tar -xf apache-tomcat-10.1.62.tar.gz -C /opt
 $ sudo ln -s /opt/apache-tomcat-10.1.62 /opt/tomcat
 ```
 
+tomcatに含まれているWebアプリケーション（ROOT、docs、examples、host-manager、manager）を削除する。
+
+```
+$ sudo sh -c 'rm -rf /opt/tomcat/webapps/*'
+```
+
+これらはJWT Serverでは利用しない。
+`ROOT` ディレクトリが残っていると、「JWT Serverのデプロイ」で `ROOT.war` を配置するタイミングによっては、JWT Serverではなくtomcatの初期ページが表示され続ける。
+
 tomcatの実行用ユーザtomcatを作成する。
 
 ```
@@ -342,6 +351,16 @@ $ mvn package
 
 ```
 $ sudo install -o tomcat -g tomcat -m 600 target/jwt-server.war /opt/tomcat/webapps/ROOT.war
+```
+
+tomcatが起動していれば、配置したwarファイルは自動的に展開されて起動する。
+
+デプロイ後にJWT Serverではなくtomcatの初期ページが表示される場合は、tomcatに含まれていた `ROOT` ディレクトリが残っている。tomcatを停止し、`/opt/tomcat/webapps/ROOT` ディレクトリを削除してからtomcatを起動する。
+
+```
+# systemctl stop tomcat
+# rm -rf /opt/tomcat/webapps/ROOT
+# systemctl start tomcat
 ```
 
 `application.properties` はクライアントのシークレットとデータベースのパスワードを含み、warファイルにも格納される。warファイルは上記のように tomcat ユーザのみが読めるようにする。ソースコードのディレクトリも他のユーザが読めないようにする。

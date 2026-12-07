@@ -169,6 +169,8 @@ Deploy `jwt-server.war` on the web application server such as Tomcat (10.1 or la
 sudo install -o tomcat -g tomcat -m 600 target/jwt-server.war /opt/tomcat/webapps/ROOT.war
 ```
 
+Remove the web applications included in the distribution of Tomcat (`ROOT`, `docs`, `examples`, `host-manager` and `manager` in `webapps`) before deploying. They are not used by the JWT server. If the `ROOT` directory of the distribution remains, the default page of Tomcat may be displayed instead of the JWT server, depending on when `ROOT.war` is placed. In that case, stop Tomcat, remove the `ROOT` directory, and start Tomcat.
+
 ## Use https only
 
 The passphrases and the tokens are sent in cleartext if the JWT server is accessed by http.  Redirect http to https, or do not accept http, by the web server in front of the JWT server.  For example, for Apache HTTP Server,
