@@ -353,6 +353,12 @@ $ mvn package
 $ sudo install -o tomcat -g tomcat -m 600 target/jwt-server.war /opt/tomcat/webapps/ROOT.war
 ```
 
+`application.properties` はクライアントのシークレットとデータベースのパスワードを含み、warファイルにも格納される。warファイルは上記のように tomcat ユーザのみが読めるようにする。ソースコードのディレクトリも他のユーザが読めないようにする。
+
+```
+$ chmod 700 .
+```
+
 tomcatが起動していれば、配置したwarファイルは自動的に展開されて起動する。
 
 デプロイ後にJWT Serverではなくtomcatの初期ページが表示される場合は、tomcatに含まれていた `ROOT` ディレクトリが残っている。tomcatを停止し、`/opt/tomcat/webapps/ROOT` ディレクトリを削除してからtomcatを起動する。
@@ -361,12 +367,6 @@ tomcatが起動していれば、配置したwarファイルは自動的に展�
 # systemctl stop tomcat
 # rm -rf /opt/tomcat/webapps/ROOT
 # systemctl start tomcat
-```
-
-`application.properties` はクライアントのシークレットとデータベースのパスワードを含み、warファイルにも格納される。warファイルは上記のように tomcat ユーザのみが読めるようにする。ソースコードのディレクトリも他のユーザが読めないようにする。
-
-```
-$ chmod 700 .
 ```
 
 ## apache httpd のインストールと設定

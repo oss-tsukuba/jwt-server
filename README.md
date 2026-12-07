@@ -163,13 +163,13 @@ mvn package
 
 Deploy `jwt-server.war` on the web application server such as Tomcat (10.1 or later).  Use the latest release of the web application server.
 
+Remove the web applications included in the distribution of Tomcat (`ROOT`, `docs`, `examples`, `host-manager` and `manager` in `webapps`) before deploying. They are not used by the JWT server. If the `ROOT` directory of the distribution remains, the default page of Tomcat may be displayed instead of the JWT server, depending on when `ROOT.war` is placed. In that case, stop Tomcat, remove the `ROOT` directory, and start Tomcat.
+
 `application.properties` includes the client secret and the password of the database, and is stored in the war file.  Make the war file and the source directory readable only by the user who needs them, for example,
 
 ```
 sudo install -o tomcat -g tomcat -m 600 target/jwt-server.war /opt/tomcat/webapps/ROOT.war
 ```
-
-Remove the web applications included in the distribution of Tomcat (`ROOT`, `docs`, `examples`, `host-manager` and `manager` in `webapps`) before deploying. They are not used by the JWT server. If the `ROOT` directory of the distribution remains, the default page of Tomcat may be displayed instead of the JWT server, depending on when `ROOT.war` is placed. In that case, stop Tomcat, remove the `ROOT` directory, and start Tomcat.
 
 ## Use https only
 
