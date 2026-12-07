@@ -68,7 +68,7 @@ public class SecurityConfig  {
                         .requestMatchers("/css/**", "/img/**", "/js/**", "/favicon.ico",
                             "/jwt", "/chpass", "/init_jwt",
                             "/webjars/**", "/error").permitAll()
-                        .requestMatchers("/", "/menu*", "/passphrase*",
+                        .requestMatchers("/", "/index", "/menu*", "/passphrase*",
                             "/errors*", "/issues*").authenticated())
                 .csrf(csrf -> csrf
                         .ignoringRequestMatchers("/jwt", "/chpass", "/init_jwt"))

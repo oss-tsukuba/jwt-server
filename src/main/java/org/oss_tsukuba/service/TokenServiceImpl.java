@@ -215,6 +215,12 @@ public class TokenServiceImpl implements TokenService {
                         JSONObject js = refresh ? (JSONObject) new JSONParser().parse(jwt) : null;
                         accessToken = refresh ? (String) js.get("access_token")
                                 : oauth2token.getAccessToken().getTokenValue();
+                        if (accessToken == null) {
+                            LogUtils.error("no access token in the response of the identity provider");
+                            model.addAttribute("error", 2);
+                            errorRepository.save(new Error(user, "", "jwt-server", UNEXPECTED_ERROR));
+                            return;
+                        }
                         refreshToken = refresh ? (String) js.get("refresh_token") : rToken;
                         expDate = refresh ? getExpDate(accessToken, js, requestedAt) : getExpDate(accessToken);
                         if (!refresh && expDate.isEmpty() && oauth2token.getAccessToken().getExpiresAt() != null) {
@@ -249,8 +255,9 @@ public class TokenServiceImpl implements TokenService {
 
                         LogUtils.info(String.format("User:%s changed passphrase from Web Browser", user));
 
-                        // save login time
-                        long loginAt = oauth2token.getAccessToken().getIssuedAt().getEpochSecond();
+                        // save the time of the generation, which is displayed
+                        // as the time the token was generated
+                        long loginAt = Instant.now().getEpochSecond();
                         tokenTimeRepository.save(new TokenTime(user, loginAt, 0));
 
                     } catch (Exception e) {
