@@ -222,7 +222,10 @@ public class PassphraseController {
             model.addAttribute("otherUrl", otherUrl);
         }
 
-        IssueUtil.udpateIssue(issueRepository, issue);
+        // record the issue only when the tokens are stored
+        if (Integer.valueOf(0).equals(model.getAttribute("error"))) {
+            IssueUtil.udpateIssue(issueRepository, issue);
+        }
 
         return "passphrase";
     }
