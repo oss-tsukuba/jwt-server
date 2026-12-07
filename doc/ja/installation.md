@@ -251,9 +251,6 @@ spring.datasource.password=DBPASSWORD …データベース・ユーザー用パ
 spring.datasource.driver-class-name=com.mysql.cj.jdbc.Driver
 spring.jpa.database=MYSQL
 spring.jpa.hibernate.ddl-auto=none
-
-# spring settings
-spring.main.allow-circular-references=true
 ```
 
 OIDC対応前の設定から移行する場合は、`spring.security.oauth2.client.registration.keycloak.*` を `spring.security.oauth2.client.registration.oidc.*` に、`spring.security.oauth2.client.provider.keycloak.*` を `spring.security.oauth2.client.provider.oidc.*` に変更する。また、登録設定の `provider` の値を `keycloak` から `oidc` に変更する。Keycloakを利用する場合も、実装が参照する登録IDとプロバイダIDは `oidc` とする。
