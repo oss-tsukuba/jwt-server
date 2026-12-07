@@ -492,7 +492,7 @@ tomcat、apache httpd の順で起動します。
 
 ## 1.3.0 以前から 1.3.1 への更新
 
-データベース・スキーマ、設定プロパティ、発行済のパスフレーズの変更は不要です。
+設定プロパティ、発行済のパスフレーズの変更は不要です。データベース・スキーマの変更も必須ではありませんが、下記のインデックスの追加を推奨します。
 
 保存されているトークンは、ユーザがアクセストークンを取得するか、パスフレーズを変更した時に新しい形式に変換されます。1.3.0 以前の JWT Server は新しい形式を復号できず認証エラーとなるため、冗長構成の場合はすべてのサーバを同時に更新してください。1.3.0 以前に戻す場合はトークンの再生成が必要です。
 
@@ -505,6 +505,20 @@ tomcat、apache httpd の順で起動します。
   - 「JWT Serverのデプロイ」の war ファイルのアクセス権
   - 「http から https へのリダイレクト」
   - 「リクエスト数の制限」
+
+### インデックスの追加（推奨）
+
+`errors`、`issues` テーブルは、アクセストークンの取得のたび、およびWebページの表示のたびに `user` で検索されます。`user` のインデックスがない場合はテーブル全体を走査するため、インデックスを追加することを推奨します。追加しなくても JWT Server は動作します。JWT Server を停止する必要はありません。
+
+```
+$ mysql -u jwtserver -p jwtserverdb
+Enter password: DBPASSWORD …データベース・ユーザーのパスワード
+MariaDB [jwtserverdb]> ALTER TABLE `errors` ADD INDEX `user` (`user`);
+MariaDB [jwtserverdb]> ALTER TABLE `issues` ADD INDEX `user` (`user`);
+MariaDB [jwtserverdb]> quit
+```
+
+冗長構成の場合は、すべてのサーバで実行してください。`errors`、`issues` テーブルはレプリケーションされません。
 
 ## 1.2.0 以前から 1.3.0 への更新
 

@@ -104,6 +104,13 @@ ALTER TABLE `token_time`
   MODIFY `user` varchar(255) NOT NULL;
 ```
 
+When upgrading from 1.3.0 or earlier, it is recommended to add the indexes on the `user` column of the `errors` and `issues` tables, which are looked up by the user for each retrieval of an access token and for the web pages. The JWT server works without them, but the whole tables are scanned. Run the following on every server when the JWT servers are redundant. The JWT server does not need to be stopped.
+
+```sql
+ALTER TABLE `errors` ADD INDEX `user` (`user`);
+ALTER TABLE `issues` ADD INDEX `user` (`user`);
+```
+
 ### Other settings (optional)
 
 ```
