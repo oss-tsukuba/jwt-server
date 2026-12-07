@@ -2,8 +2,10 @@ package org.oss_tsukuba.utils;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -12,8 +14,22 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.springframework.test.util.ReflectionTestUtils;
 
 class UserLockTest {
+    @Test
+    void removesEntryAfterTheLastUnlock() {
+        var userLock = new UserLock();
+        var entries = assertInstanceOf(Map.class, ReflectionTestUtils.getField(userLock, "entries"));
+
+        userLock.lock("user1");
+        userLock.lock("user1");
+        userLock.unlock("user1");
+        assertTrue(entries.containsKey("user1"));
+
+        userLock.unlock("user1");
+        assertTrue(entries.isEmpty());
+    }
 
     @Test
     @Timeout(30)
