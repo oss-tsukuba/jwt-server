@@ -239,12 +239,6 @@ public class TokenServiceImpl implements TokenService {
                     String key = dmm.getPassphrase();
                     String passphrase = key + dmm.damm32Encode(key.toCharArray());
 
-                    model.addAttribute("passphrase", passphrase);
-                    model.addAttribute("user", user);
-                    model.addAttribute("token", accessToken);
-
-                    model.addAttribute("exp", expDate);
-
                     try {
                         String enc1 = CryptUtil.encrypt(accessToken.getBytes(), key);
                         String enc2 = CryptUtil.encrypt(refreshToken.getBytes(), key);
@@ -260,8 +254,22 @@ public class TokenServiceImpl implements TokenService {
                         tokenTimeRepository.save(new TokenTime(user, loginAt, 0));
 
                     } catch (Exception e) {
-                        LogUtils.error(e.toString(), e);
+                        // Do not display the passphrase, which is not usable.
+                        LogUtils.error(String.format("Failed to store the tokens of user %s: %s", user, e), e);
+                        model.addAttribute("error", 4);
+
+                        try {
+                            errorRepository.save(new Error(user, "", "jwt-server", UNEXPECTED_ERROR));
+                        } catch (Exception e2) {
+                            LogUtils.error(e2.toString(), e2);
+                        }
+                        return;
                     }
+
+                    model.addAttribute("passphrase", passphrase);
+                    model.addAttribute("user", user);
+                    model.addAttribute("token", accessToken);
+                    model.addAttribute("exp", expDate);
                 }
             } catch (RestClientException e) {
                 Error error;
