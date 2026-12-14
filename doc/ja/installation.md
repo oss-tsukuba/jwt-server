@@ -232,16 +232,18 @@ WantedBy=multi-user.target
 $ vi jwt-server/src/main/resources/application.properties
 ```
 
-Keycloakを利用する場合の設定例を示す。各値は利用環境に合わせて置き換える。
+Keycloak、SimpleSAMLphp、authentik などの OIDC プロバイダーに共通する設定例を示す。各値は利用環境に合わせて置き換える。
+
+JWT Server は認可コードの交換時にリフレッシュトークンを取得できる必要がある。プロバイダー側でクライアントへの発行を許可し、必要に応じて `scope` に `offline_access` を追加する。
 
 ```properties
-# OIDC settings (Keycloak example)
+# OIDC settings
 spring.security.oauth2.client.registration.oidc.client-id=CLIENT_ID
 spring.security.oauth2.client.registration.oidc.client-secret=CLIENT_SECRET
 spring.security.oauth2.client.registration.oidc.provider=oidc
 spring.security.oauth2.client.registration.oidc.scope=openid
 spring.security.oauth2.client.registration.oidc.authorization-grant-type=authorization_code
-spring.security.oauth2.client.provider.oidc.issuer-uri=https://keycloak.example.org:443/auth/realms/REALM
+spring.security.oauth2.client.provider.oidc.issuer-uri=https://idp.example.org/ISSUER_PATH
 
 # OAuth2 claim for user name
 user-claim=userclaim
@@ -262,7 +264,7 @@ spring.jpa.database=MYSQL
 spring.jpa.hibernate.ddl-auto=none
 ```
 
-OIDC対応前の設定から移行する場合は、`spring.security.oauth2.client.registration.keycloak.*` を `spring.security.oauth2.client.registration.oidc.*` に、`spring.security.oauth2.client.provider.keycloak.*` を `spring.security.oauth2.client.provider.oidc.*` に変更する。また、登録設定の `provider` の値を `keycloak` から `oidc` に変更する。Keycloakを利用する場合も、実装が参照する登録IDとプロバイダIDは `oidc` とする。
+OIDC対応前の設定から移行する場合は、`spring.security.oauth2.client.registration.keycloak.*` を `spring.security.oauth2.client.registration.oidc.*` に、`spring.security.oauth2.client.provider.keycloak.*` を `spring.security.oauth2.client.provider.oidc.*` に変更する。また、登録設定の `provider` の値を `keycloak` から `oidc` に変更する。実装が参照するクライアント登録 ID は `oidc` とする。
 
 各設定値の内容は以下の通りである。
 
@@ -288,7 +290,11 @@ OIDC対応前の設定から移行する場合は、`spring.security.oauth2.clie
 
   - spring.security.oauth2.client.provider.oidc.issuer-uri
 
-    アイデンティティプロバイダーのIssuer URIを設定する。Keycloakの場合はレルムを含めたURLである。Keycloakのバージョンや設定によってはパスに `/auth` を含まない（例: `https://keycloak.example.org/realms/REALM`）ので、利用環境に合わせる。
+    プロバイダーの OIDC Discovery が返す `issuer` の値を設定する。Keycloak の場合はレルムを含む URL になる（例 `https://keycloak.example.org/realms/REALM`）。
+
+  - spring.security.oauth2.client.registration.oidc.client-authentication-method（必要な場合）
+
+    SimpleSAMLphp などでクライアント ID とシークレットをリクエスト本文で送る場合は `client_secret_post` を指定する。
 
   - user-claim
 
@@ -339,6 +345,41 @@ OIDC対応前の設定から移行する場合は、`spring.security.oauth2.clie
   - jwt-server.refresh-token-rotation（省略可）
 
     アイデンティティプロバイダーでリフレッシュトークンのローテーション（Keycloak の「Revoke Refresh Token」）を有効にしている場合に `true` を設定する。省略時は `false` である。設定すると、Web 画面でトークンを再生成する際、セッション内のリフレッシュトークンが使用済みと分かる場合はそれを送らずに再認証を行い、アイデンティティプロバイダーに再利用として記録されることを避ける。ローテーションを有効にしていない場合は設定しないこと。詳細は [keycloak.md](keycloak.md) を参照する。
+
+#### 他標準プロバイダーの設定例
+
+Google と Okta は Spring Security の標準設定で利用できる。プロバイダー側に登録するリダイレクト URI は、JWT Server を `https://jwt.example.org/` で公開する場合、`https://jwt.example.org/login/oauth2/code/oidc` とする。[Spring Security のプロバイダー設定](https://docs.spring.io/spring-security/reference/6.5/servlet/oauth2/login/core.html)
+
+##### Google
+
+Google でウェブアプリケーション用の OAuth クライアントを作成し、JWT Server のリダイレクト URI を登録する。発行されたクライアント ID とシークレットを設定する。
+
+```properties
+spring.security.oauth2.client.registration.oidc.client-id=CLIENT_ID
+spring.security.oauth2.client.registration.oidc.client-secret=CLIENT_SECRET
+spring.security.oauth2.client.registration.oidc.provider=google
+spring.security.oauth2.client.provider.google.authorization-uri=https://accounts.google.com/o/oauth2/v2/auth?access_type=offline&prompt=consent
+user-claim=sub
+```
+
+`access_type=offline` でリフレッシュトークンを要求し、`prompt=consent` で既に許可したユーザにも同意画面を表示する。ただし、GoogleのアクセストークンはJWTではない。[Google の OpenID Connect 設定](https://developers.google.com/identity/openid-connect/openid-connect)
+
+##### Okta
+
+Okta で OIDC の Web アプリケーションを作成し、JWT Server のリダイレクト URI を登録する。グラントタイプは Authorization Code と Refresh Token を有効にする。この例ではカスタム認可サーバー `default` を使う。`YOUR_OKTA_DOMAIN` を利用環境の Okta ドメインに置き換え、認可サーバーのアクセスポリシーでクライアントにこれらのグラントを許可する。[Okta のリフレッシュトークン設定](https://developer.okta.com/docs/guides/refresh-tokens/) · [Okta の認可サーバー](https://developer.okta.com/docs/concepts/auth-servers/)
+
+```properties
+spring.security.oauth2.client.registration.oidc.client-id=CLIENT_ID
+spring.security.oauth2.client.registration.oidc.client-secret=CLIENT_SECRET
+spring.security.oauth2.client.registration.oidc.provider=okta
+spring.security.oauth2.client.registration.oidc.scope=openid,profile,email,offline_access
+spring.security.oauth2.client.registration.oidc.authorization-grant-type=authorization_code
+spring.security.oauth2.client.registration.oidc.client-authentication-method=client_secret_post
+spring.security.oauth2.client.provider.okta.issuer-uri=https://YOUR_OKTA_DOMAIN/oauth2/default
+user-claim=sub
+```
+
+`offline_access` でリフレッシュトークンを要求する。JWT Server はトークン更新時にクライアント ID とシークレットをリクエスト本文で送るため、Okta 側でもトークンエンドポイントのクライアント認証方式を `client_secret_post` に設定する。[Okta のクライアント認証方式](https://developer.okta.com/docs/api/openapi/okta-oauth/guides/client-auth)
 
 ### JWT Serverのビルド
 
