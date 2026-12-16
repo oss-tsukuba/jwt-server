@@ -308,7 +308,7 @@ OIDC対応前の設定から移行する場合は、`spring.security.oauth2.clie
 
   - replicated-jwt-servers
 
-    JWT Serverを冗長化した場合に複数のJWT ServerのURLを空白区切りで設定する。設定すると冗長化したJWT Serverの利用方法が表示される。必要ない場合は設定しなくてもよい。
+    JWT Serverを冗長化した場合に複数のJWT ServerのURLを空白区切りで設定する。設定すると冗長化したJWT Serverの利用方法が表示される。それぞれのURLは `/` で終わること（例 `https://jwt1.example.org/ https://jwt2.example.org/`）。必要ない場合は設定しなくてもよい。
 
   - spring.datasource.url
 
@@ -549,7 +549,7 @@ tomcat、apache httpd の順で起動します。
 
 ## 1.3.0 から 1.3.1 への更新
 
-設定プロパティ、発行済のパスフレーズの変更は不要です。データベース・スキーマの変更も必須ではありませんが、下記のインデックスの追加を推奨します。
+設定プロパティ、発行済のパスフレーズの変更は不要です。データベース・スキーマの変更も必須ではありませんが、下記のインデックスの追加を推奨します。`application.properties` の `spring.main.allow-circular-references=true` は不要になったので、削除して構いません。
 
 1.2.0 以前から 1.3.1 へ更新する場合は、「1.2.0 以前から 1.3.0 への更新」の作業（設定プロパティ名、リダイレクトURI、カラム長の変更）もあわせて必要です。
 
@@ -563,7 +563,7 @@ tomcat、apache httpd の順で起動します。
   - 「セッションの設定」
   - 「JWT Serverのデプロイ」の war ファイルのアクセス権
   - 「http から https へのリダイレクト」
-  - 「リクエスト数の制限」
+  - 「リクエスト数の制限（推奨）」
 
 ### インデックスの追加（推奨）
 
@@ -632,6 +632,10 @@ MariaDB [jwtserverdb]> quit
 冗長構成の場合は、すべてのサーバで上記の `ALTER TABLE` を実行してください。[redundancy.md](redundancy.md) の設定でレプリケーションされるのは一部のテーブルのみで、`errors`、`issues` テーブルの変更は他のサーバに反映されません。レプリケーションされるテーブルについても、他のサーバで同じ `ALTER TABLE` を再度実行して問題ありません。
 
 `ALTER TABLE` が `Specified key was too long` で失敗する場合は、InnoDBの行フォーマットが COMPACT または REDUNDANT になっている可能性があります。`ALTER TABLE tokens ROW_FORMAT=DYNAMIC;` で行フォーマットを変更してから再度実行してください。
+
+### token_time テーブルのレプリケーション（冗長構成の場合、推奨）
+
+冗長構成の場合は、すべてのサーバで発行日時が表示されるよう、`token_time` テーブルもレプリケーションすることを推奨します。手順は [redundancy.md](redundancy.md) の「既存の冗長構成に token_time テーブルのレプリケーションを追加する場合」を参照してください。
 
 # ユーザ毎にScopeを変更する場合
 
