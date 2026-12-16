@@ -123,6 +123,10 @@ Release note for JWT server 1.3.1
 * update the version of Tomcat in doc/ja/installation.md to 10.1.62
 
 ### Upgrade notes
+* the following notes are for upgrading from 1.3.0.  When upgrading
+  from 1.2.0 or earlier, the upgrade notes for 1.3.0 are also
+  required, including the change of the column lengths of the existing
+  tables
 * it is recommended to add the indexes on the `user` column of the
   `errors` and `issues` tables (see README.md for the procedure).
   The JWT server works without them
