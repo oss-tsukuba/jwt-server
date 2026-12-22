@@ -234,14 +234,12 @@ $ vi jwt-server/src/main/resources/application.properties
 
 The following is a configuration example common to OIDC providers such as Keycloak, SimpleSAMLphp and authentik. Replace each value for your environment.
 
-The JWT server needs to obtain a refresh token when the authorization code is exchanged. Allow the provider to issue it to the client, and add `offline_access` to `scope` if necessary.
-
 ```properties
 # OIDC settings
 spring.security.oauth2.client.registration.oidc.client-id=CLIENT_ID
 spring.security.oauth2.client.registration.oidc.client-secret=CLIENT_SECRET
 spring.security.oauth2.client.registration.oidc.provider=oidc
-spring.security.oauth2.client.registration.oidc.scope=openid
+spring.security.oauth2.client.registration.oidc.scope=openid,offline_access
 spring.security.oauth2.client.registration.oidc.authorization-grant-type=authorization_code
 spring.security.oauth2.client.provider.oidc.issuer-uri=https://idp.example.org/ISSUER_PATH
 
@@ -282,7 +280,10 @@ The properties are as follows.
 
   - spring.security.oauth2.client.registration.oidc.scope
 
-    Comma-separated scopes to request. Always include `openid`, and add the scopes required by the configuration of the identity provider or the application.
+    Specify the requested scopes as a comma-separated list that includes `openid` and `offline_access`. Add any other scopes required by the identity provider or the application.
+
+    - `openid` requests OpenID Connect authentication and the ID token that the JWT server uses to verify the user's login.
+    - `offline_access` requests a refresh token when the authorization code is exchanged. The JWT server uses this refresh token to obtain new access tokens without requiring the user to interact with the browser. Configure the identity provider to allow the client to receive a refresh token.
 
   - spring.security.oauth2.client.registration.oidc.authorization-grant-type
 

@@ -234,14 +234,12 @@ $ vi jwt-server/src/main/resources/application.properties
 
 Keycloak、SimpleSAMLphp、authentik などの OIDC プロバイダーに共通する設定例を示す。各値は利用環境に合わせて置き換える。
 
-JWT Server は認可コードの交換時にリフレッシュトークンを取得できる必要がある。プロバイダー側でクライアントへの発行を許可し、必要に応じて `scope` に `offline_access` を追加する。
-
 ```properties
 # OIDC settings
 spring.security.oauth2.client.registration.oidc.client-id=CLIENT_ID
 spring.security.oauth2.client.registration.oidc.client-secret=CLIENT_SECRET
 spring.security.oauth2.client.registration.oidc.provider=oidc
-spring.security.oauth2.client.registration.oidc.scope=openid
+spring.security.oauth2.client.registration.oidc.scope=openid,offline_access
 spring.security.oauth2.client.registration.oidc.authorization-grant-type=authorization_code
 spring.security.oauth2.client.provider.oidc.issuer-uri=https://idp.example.org/ISSUER_PATH
 
@@ -282,7 +280,10 @@ OIDC対応前の設定から移行する場合は、`spring.security.oauth2.clie
 
   - spring.security.oauth2.client.registration.oidc.scope
 
-    要求するScopeをカンマ区切りで設定する。`openid` を必ず含め、アイデンティティプロバイダーやアプリケーションの設定に応じて必要なScopeを追加する。
+    要求するスコープをカンマ区切りで指定し、`openid` と `offline_access` を含める。アイデンティティプロバイダーやアプリケーションの設定に応じて、必要なスコープを追加する。
+
+    - `openid` は、OpenID Connect による認証を要求し、JWT Server がログインの確認に使う ID トークンを取得するために必要である。
+    - `offline_access` は、認可コードの交換時にリフレッシュトークンの発行を要求するために指定する。JWT Server は取得したリフレッシュトークンを使い、ユーザがブラウザで操作していないときも新しいアクセストークンを取得する。プロバイダー側でもクライアントへのリフレッシュトークンの発行を許可する。
 
   - spring.security.oauth2.client.registration.oidc.authorization-grant-type
 
